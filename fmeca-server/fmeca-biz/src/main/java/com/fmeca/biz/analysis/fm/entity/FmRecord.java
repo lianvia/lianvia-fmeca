@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.annotation.Version;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -67,13 +68,16 @@ public class FmRecord {
     @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
     private Integer rpn;
 
-    /** EXTREME/HIGH/MEDIUM/LOW，应用层计算 */
+    /** EXTREME/HIGH/MEDIUM/LOW，应用层计算；置空时也要写回 NULL */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String riskLevel;
 
     /** Y/N，应用层计算 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String needRcm;
 
     /** URGENT/PLAN/EVAL/ROUTINE，应用层计算 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String actionPriority;
 
     /** S≥9 或后果=是 → 1，应用层计算 */
@@ -83,6 +87,17 @@ public class FmRecord {
 
     /** LEDGER/PEER/VENDOR/EXPERT */
     private String oEvidence;
+
+    /** 显式命名，避免 Jackson 把 getOEvidence 推导成 oevidence（与前端契约不一致） */
+    @JsonProperty("oEvidence")
+    public String getOEvidence() {
+        return oEvidence;
+    }
+
+    @JsonProperty("oEvidence")
+    public void setOEvidence(String oEvidence) {
+        this.oEvidence = oEvidence;
+    }
 
     private String measure;
 

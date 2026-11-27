@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fmeca.biz.analysis.fm.entity.FmRecord;
 import com.fmeca.biz.analysis.fm.mapper.FmRecordMapper;
+import com.fmeca.biz.analysis.fm.risk.RiskCalculator;
+import com.fmeca.biz.analysis.fm.risk.RiskResult;
+import com.fmeca.biz.analysis.fm.risk.RiskThresholdProvider;
 import com.fmeca.common.exception.BizException;
 import com.fmeca.framework.audit.Audit;
 import com.fmeca.framework.audit.AuditContext;
@@ -20,8 +23,8 @@ import java.util.List;
  *
  * - 编号 FM-{3位} 厂内全局，由编号服务生成；
  * - rpn / retest_rpn 是数据库生成列，实体只读，接口传入一律忽略；
- * - risk_level / need_rcm / action_priority / high_severity 由 M2-02 的风险计算服务落库，
- *   本卡不做计算，创建时也不接受前端传值；
+ * - risk_level / need_rcm / action_priority / high_severity 在保存时由 RiskCalculator 按
+ *   当前工厂阈值计算并落库，不接受前端传值；
  * - 设备/部件归属在创建后不可改（改归属等于换一条分析对象）。
  */
 @Service
@@ -30,6 +33,7 @@ public class FmRecordService {
 
     private final FmRecordMapper fmRecordMapper;
     private final NoGenerator noGenerator;
+    private final RiskThresholdProvider riskThresholdProvider;
 
     /** 分页：按设备 / 部件 / 状态 / 关键字筛选 */
     public Page<FmRecord> page(long current, long size, Long equipmentId, Long componentId,
@@ -79,6 +83,7 @@ public class FmRecordService {
         fm.setEquipmentId(input.getEquipmentId());
         fm.setComponentId(input.getComponentId());
         applyEditable(input, fm);
+        applyRisk(fm);
         fm.setStatus("DRAFT");
         fm.setRev(0);
         fm.setDeleted(0);
@@ -104,6 +109,7 @@ public class FmRecordService {
         AuditContext.snapshotBefore(old);
         AuditContext.bizNo(old.getFmNo());
         applyEditable(input, old);
+        applyRisk(old);
         fmRecordMapper.updateById(old);
         return fmRecordMapper.selectById(id);
     }
@@ -147,6 +153,26 @@ public class FmRecordService {
         target.setMeasureVerifiedDate(in.getMeasureVerifiedDate());
         target.setConclusion(in.getConclusion());
         target.setCriteriaVersion(in.getCriteriaVersion());
+    }
+
+    /**
+     * 按当前工厂阈值计算并回填 risk_level / need_rcm / action_priority / high_severity。
+     * 分值为空时四项一并清空（high_severity 归 0），避免残留旧风险结论。
+     */
+    private void applyRisk(FmRecord fm) {
+        RiskResult r = RiskCalculator.evaluate(fm.getS(), fm.getO(), fm.getD(),
+                "Y".equals(fm.getSevereConsequence()), riskThresholdProvider.current());
+        if (r == null) {
+            fm.setRiskLevel(null);
+            fm.setNeedRcm(null);
+            fm.setActionPriority(null);
+            fm.setHighSeverity(0);
+            return;
+        }
+        fm.setRiskLevel(r.riskLevel());
+        fm.setNeedRcm(r.needRcm());
+        fm.setActionPriority(r.actionPriority());
+        fm.setHighSeverity(r.highSeverity());
     }
 
     private void requireBasics(FmRecord in) {
