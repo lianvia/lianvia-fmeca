@@ -35,6 +35,9 @@ public class WorkshopService {
         if (input.getSortNo() == null) {
             input.setSortNo(0);
         }
+        if (input.getEnabled() == null) {
+            input.setEnabled(1);
+        }
         // factoryId 由租户拦截器写入
         workshopMapper.insert(input);
         return input;

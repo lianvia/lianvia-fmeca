@@ -27,6 +27,9 @@ public class Workshop {
 
     private Integer sortNo;
 
+    /** 1启用 0停用（产线停用后其编号序列冻结） */
+    private Integer enabled;
+
     @Version
     private Integer rev;
 
