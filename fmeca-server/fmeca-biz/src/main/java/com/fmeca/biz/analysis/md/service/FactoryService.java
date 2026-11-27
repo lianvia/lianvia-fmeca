@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fmeca.biz.analysis.md.entity.Factory;
 import com.fmeca.biz.analysis.md.mapper.FactoryMapper;
 import com.fmeca.common.exception.BizException;
+import com.fmeca.framework.audit.Audit;
+import com.fmeca.framework.audit.AuditContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +32,7 @@ public class FactoryService {
         return f;
     }
 
+    @Audit(bizType = "FACTORY", action = "CREATE")
     @Transactional(rollbackFor = Exception.class)
     public Factory create(Factory input) {
         if (input.getFactoryCode() == null || input.getFactoryCode().isBlank()) {
@@ -47,12 +50,17 @@ public class FactoryService {
             input.setEnabled(1);
         }
         factoryMapper.insert(input);
+        AuditContext.bizNo(input.getFactoryCode());
         return input;
     }
 
+    @Audit(bizType = "FACTORY", action = "UPDATE", bizIdParam = "id")
     @Transactional(rollbackFor = Exception.class)
     public Factory update(Long id, Factory input) {
         Factory old = get(id);
+        // 审计：在字段被覆盖前记录快照，切面据此做差集
+        AuditContext.snapshotBefore(old);
+        AuditContext.bizNo(old.getFactoryCode());
         old.setFactoryName(input.getFactoryName());
         old.setShortName(input.getShortName());
         old.setContact(input.getContact());
@@ -64,9 +72,12 @@ public class FactoryService {
         return old;
     }
 
+    @Audit(bizType = "FACTORY", action = "DELETE", bizIdParam = "id")
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
-        get(id);
+        Factory old = get(id);
+        AuditContext.snapshotBefore(old);
+        AuditContext.bizNo(old.getFactoryCode());
         factoryMapper.deleteById(id);
     }
 }
