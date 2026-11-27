@@ -30,4 +30,11 @@ public class SysMetaController {
     public Result<String> param(@PathVariable String paramKey) {
         return Result.ok(paramFacade.raw(paramKey));
     }
+
+    /** 刷新字典缓存 */
+    @PostMapping("/dict/refresh")
+    public Result<Void> refreshDict() {
+        dictFacade.refresh();
+        return Result.ok();
+    }
 }

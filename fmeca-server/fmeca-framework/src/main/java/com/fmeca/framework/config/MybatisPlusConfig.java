@@ -11,6 +11,7 @@ import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.LongValue;
 import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -24,6 +25,7 @@ import org.springframework.context.annotation.Configuration;
  *   只有"跨厂汇总报表"接口允许使用，且必须在方法上写明注释说明用途与范围。
  */
 @Configuration
+@EnableCaching
 @MapperScan(basePackages = "com.fmeca", annotationClass = Mapper.class)
 public class MybatisPlusConfig {
 

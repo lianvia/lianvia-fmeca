@@ -54,6 +54,12 @@
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
 
+        <!-- Caffeine 本地缓存（字典） -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
         <!-- Flyway（数据库迁移，版本由 Spring Boot BOM 管理） -->
         <dependency>
             <groupId>org.flywaydb</groupId>

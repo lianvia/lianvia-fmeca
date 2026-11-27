@@ -98,7 +98,7 @@
 
             <!-- Redis：Lettuce 客户端，版本由 Spring Boot BOM 管理（此处不声明） -->
 
-            <!-- MySQL 驱动 / Flyway / Redis / Web / Actuator 等
+            <!-- MySQL 驱动 / Flyway / Redis / Web / Actuator / Caffeine 等
                  一律交由 Spring Boot BOM 管理版本，
                  此处不得再声明无版本条目，否则会覆盖 BOM 导致版本丢失 -->
 

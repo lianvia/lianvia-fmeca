@@ -18,4 +18,7 @@ public interface DictFacade {
 
     /** 短码 → 中文标签（取不到返回原值） */
     String labelOf(String dictType, String value);
+
+    /** 刷新字典缓存（后台覆盖变更后调用） */
+    void refresh();
 }
