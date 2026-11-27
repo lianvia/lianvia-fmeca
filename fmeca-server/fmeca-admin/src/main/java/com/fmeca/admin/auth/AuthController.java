@@ -7,6 +7,8 @@ import com.fmeca.common.exception.BizException;
 import com.fmeca.framework.factory.SysUserFactoryMapper;
 import com.fmeca.framework.sys.domain.SysUser;
 import com.fmeca.framework.sys.mapper.SysUserMapper;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -31,7 +33,7 @@ public class AuthController {
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @PostMapping("/login")
-    public Result<Map<String, Object>> login(@RequestBody LoginBody body) {
+    public Result<Map<String, Object>> login(@Valid @RequestBody LoginBody body) {
         SysUser user = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getUsername, body.getUsername()));
         if (user == null || !"0".equals(user.getStatus())) {
@@ -72,7 +74,11 @@ public class AuthController {
 
     @Data
     public static class LoginBody {
+
+        @NotBlank(message = "用户名不能为空")
         private String username;
+
+        @NotBlank(message = "密码不能为空")
         private String password;
     }
 }

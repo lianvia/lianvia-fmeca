@@ -7,6 +7,9 @@ import cn.dev33.satoken.exception.NotPermissionException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.BindException;
+import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -14,13 +17,14 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 全局异常处理器。
  * - BizException → 200 + code（前端按 code 提示）
- * - 参数校验失败 → 400 + field/message 列表
+ * - 参数校验失败 → 400 + field/message 列表（放在 data）
  * - 未捕获异常 → 500，不向前端泄露堆栈
  */
 @Slf4j
@@ -49,15 +53,26 @@ public class GlobalExceptionHandler {
         return Result.error("NO_PERMISSION", "无权限访问");
     }
 
+    /** @RequestBody + @Valid 校验失败 */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Result<List<Map<String, String>>> handleValid(MethodArgumentNotValidException e) {
-        List<Map<String, String>> errors = new ArrayList<>();
-        for (FieldError fe : e.getBindingResult().getFieldErrors()) {
-            errors.add(Map.of("field", fe.getField(), "message", fe.getDefaultMessage()));
-        }
-        log.warn("参数校验失败: {}", errors);
-        return Result.error("VALIDATE_FAIL", "参数校验失败");
+        return validationErrors(e.getBindingResult());
+    }
+
+    /** 表单/查询对象绑定校验失败 */
+    @ExceptionHandler(BindException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<List<Map<String, String>>> handleBind(BindException e) {
+        return validationErrors(e.getBindingResult());
+    }
+
+    /** 请求体不是合法 JSON 或字段类型不匹配 */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<Void> handleNotReadable(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败: {}", e.getMessage());
+        return Result.error("BAD_REQUEST_BODY", "请求体格式错误");
     }
 
     @ExceptionHandler(Exception.class)
@@ -65,5 +80,17 @@ public class GlobalExceptionHandler {
     public Result<Void> handleOther(HttpServletRequest req, Exception e) {
         log.error("未捕获异常, uri={}", req.getRequestURI(), e);
         return Result.error("SYSTEM_ERROR", "系统异常，请联系管理员");
+    }
+
+    private Result<List<Map<String, String>>> validationErrors(BindingResult bindingResult) {
+        List<Map<String, String>> errors = new ArrayList<>();
+        for (FieldError fe : bindingResult.getFieldErrors()) {
+            Map<String, String> item = new LinkedHashMap<>();
+            item.put("field", fe.getField());
+            item.put("message", fe.getDefaultMessage());
+            errors.add(item);
+        }
+        log.warn("参数校验失败: {}", errors);
+        return Result.error("VALIDATE_FAIL", "参数校验失败", errors);
     }
 }

@@ -30,9 +30,15 @@ public class Result<T> implements Serializable {
     }
 
     public static <T> Result<T> error(String code, String msg) {
+        return error(code, msg, null);
+    }
+
+    /** 错误码 + 结构化数据（如参数校验的字段错误列表） */
+    public static <T> Result<T> error(String code, String msg, T data) {
         Result<T> r = new Result<>();
         r.setCode(code);
         r.setMsg(msg);
+        r.setData(data);
         return r;
     }
 }
