@@ -1,27 +1,38 @@
 package com.fmeca.framework.config;
 
 import cn.dev33.satoken.interceptor.SaInterceptor;
+import com.fmeca.framework.factory.FactoryInterceptor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Web 配置：注册 Sa-Token 路由拦截器。
- * 登录/验证码/文档/健康检查放行，其余需登录。
+ * Web 配置：Sa-Token 登录校验 + 工厂上下文解析。
  */
 @Configuration
+@RequiredArgsConstructor
 public class WebConfig implements WebMvcConfigurer {
+
+    private final FactoryInterceptor factoryInterceptor;
+
+    private static final String[] WHITELIST = {
+            "/auth/login",
+            "/auth/captcha",
+            "/actuator/**",
+            "/error",
+            "/static/**"
+    };
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new SaInterceptor())
                 .addPathPatterns("/**")
-                .excludePathPatterns(
-                        "/auth/login",
-                        "/auth/captcha",
-                        "/actuator/**",
-                        "/error",
-                        "/static/**"
-                );
+                .excludePathPatterns(WHITELIST);
+
+        // 工厂上下文：登录校验之后执行
+        registry.addInterceptor(factoryInterceptor)
+                .addPathPatterns("/**")
+                .excludePathPatterns(WHITELIST);
     }
 }

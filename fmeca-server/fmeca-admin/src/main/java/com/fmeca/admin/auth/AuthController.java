@@ -4,6 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fmeca.common.api.Result;
 import com.fmeca.common.exception.BizException;
+import com.fmeca.framework.factory.SysUserFactoryMapper;
 import com.fmeca.framework.sys.domain.SysUser;
 import com.fmeca.framework.sys.mapper.SysUserMapper;
 import lombok.Data;
@@ -11,11 +12,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 登录接口。
  * 单机单人系统，先做最朴素的账号密码登录（BCrypt 校验）。
+ * 登录后返回可访问工厂列表，前端据此让用户选择当前工厂（X-Factory-Id）。
  */
 @RestController
 @RequestMapping("/auth")
@@ -23,6 +27,7 @@ import java.util.Map;
 public class AuthController {
 
     private final SysUserMapper sysUserMapper;
+    private final SysUserFactoryMapper sysUserFactoryMapper;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @PostMapping("/login")
@@ -38,11 +43,14 @@ public class AuthController {
         StpUtil.login(user.getUserId());
         StpUtil.getSession().set("username", user.getUsername());
         String token = StpUtil.getTokenValue();
-        return Result.ok(Map.of(
-                "token", token,
-                "userId", user.getUserId(),
-                "nickName", user.getNickName()
-        ));
+
+        List<Long> factoryIds = sysUserFactoryMapper.selectFactoryIds(user.getUserId());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("token", token);
+        data.put("userId", user.getUserId());
+        data.put("nickName", user.getNickName());
+        data.put("factoryIds", factoryIds);
+        return Result.ok(data);
     }
 
     @PostMapping("/logout")

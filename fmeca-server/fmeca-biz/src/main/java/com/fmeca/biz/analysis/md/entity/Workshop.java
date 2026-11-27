@@ -1,0 +1,47 @@
+package com.fmeca.biz.analysis.md.entity;
+
+import com.baomidou.mybatisplus.annotation.*;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+/** 产线 / 系统 / 工位（md_workshop，含 factory_id，受租户拦截） */
+@Data
+@TableName("md_workshop")
+public class Workshop {
+
+    @TableId(type = IdType.AUTO)
+    private Long id;
+
+    /** 由租户拦截器自动注入，业务代码无需赋值 */
+    private Long factoryId;
+
+    private Long parentId;
+
+    /** 1产线 2系统 3工位 */
+    private Integer nodeLevel;
+
+    private String nodeCode;
+
+    private String nodeName;
+
+    private Integer sortNo;
+
+    @Version
+    private Integer rev;
+
+    @TableLogic(value = "0", delval = "1")
+    private Integer deleted;
+
+    @TableField(fill = FieldFill.INSERT)
+    private Long createdBy;
+
+    @TableField(fill = FieldFill.INSERT)
+    private LocalDateTime createdAt;
+
+    @TableField(fill = FieldFill.INSERT_UPDATE)
+    private Long updatedBy;
+
+    @TableField(fill = FieldFill.INSERT_UPDATE)
+    private LocalDateTime updatedAt;
+}
