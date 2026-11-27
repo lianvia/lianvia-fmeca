@@ -7,15 +7,24 @@ import com.fmeca.biz.analysis.fm.mapper.FmRecordMapper;
 import com.fmeca.biz.analysis.fm.risk.RiskCalculator;
 import com.fmeca.biz.analysis.fm.risk.RiskResult;
 import com.fmeca.biz.analysis.fm.risk.RiskThresholdProvider;
+import com.fmeca.biz.analysis.fm.validator.FmeaValidationContext;
+import com.fmeca.biz.analysis.md.entity.Equipment;
+import com.fmeca.biz.analysis.md.mapper.EquipmentMapper;
 import com.fmeca.common.exception.BizException;
 import com.fmeca.framework.audit.Audit;
 import com.fmeca.framework.audit.AuditContext;
+import com.fmeca.framework.param.ParamFacade;
 import com.fmeca.framework.seq.NoGenerator;
 import com.fmeca.framework.seq.SeqKey;
+import com.fmeca.framework.validation.ValidationException;
+import com.fmeca.framework.validation.ValidationResult;
+import com.fmeca.framework.validation.ValidatorGroup;
+import com.fmeca.framework.validation.ValidatorRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -34,6 +43,9 @@ public class FmRecordService {
     private final FmRecordMapper fmRecordMapper;
     private final NoGenerator noGenerator;
     private final RiskThresholdProvider riskThresholdProvider;
+    private final ValidatorRegistry validatorRegistry;
+    private final EquipmentMapper equipmentMapper;
+    private final ParamFacade paramFacade;
 
     /** 分页：按设备 / 部件 / 状态 / 关键字筛选 */
     public Page<FmRecord> page(long current, long size, Long equipmentId, Long componentId,
@@ -83,6 +95,7 @@ public class FmRecordService {
         fm.setEquipmentId(input.getEquipmentId());
         fm.setComponentId(input.getComponentId());
         applyEditable(input, fm);
+        validateSave(fm);
         applyRisk(fm);
         fm.setStatus("DRAFT");
         fm.setRev(0);
@@ -109,6 +122,7 @@ public class FmRecordService {
         AuditContext.snapshotBefore(old);
         AuditContext.bizNo(old.getFmNo());
         applyEditable(input, old);
+        validateSave(old);
         applyRisk(old);
         fmRecordMapper.updateById(old);
         return fmRecordMapper.selectById(id);
@@ -153,6 +167,22 @@ public class FmRecordService {
         target.setMeasureVerifiedDate(in.getMeasureVerifiedDate());
         target.setConclusion(in.getConclusion());
         target.setCriteriaVersion(in.getCriteriaVersion());
+    }
+
+    /**
+     * 保存阶段校验：一次性执行全部 SAVE 校验器；
+     * BLOCK 项收集后整体抛出（前端能看到全部问题），AUTO_FIX 项已在实体上就地修正。
+     */
+    private void validateSave(FmRecord fm) {
+        Equipment eq = equipmentMapper.selectById(fm.getEquipmentId());
+        FmeaValidationContext ctx = new FmeaValidationContext(
+                eq == null ? null : eq.getCommissionDate(),
+                paramFacade.intValue("new_equipment.months"),
+                LocalDate.now());
+        ValidationResult result = validatorRegistry.validate(ValidatorGroup.SAVE, fm, ctx);
+        if (result.blocked()) {
+            throw new ValidationException(result.violations());
+        }
     }
 
     /**

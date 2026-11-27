@@ -1,5 +1,7 @@
 package com.fmeca.framework.web;
 
+import com.fmeca.framework.validation.ValidationException;
+import com.fmeca.framework.validation.Violation;
 import com.fmeca.common.api.Result;
 import com.fmeca.common.exception.BizException;
 import cn.dev33.satoken.exception.NotLoginException;
@@ -37,6 +39,13 @@ public class GlobalExceptionHandler {
     public Result<Void> handleBiz(BizException e) {
         log.warn("业务异常: code={}, msg={}", e.getCode(), e.getMessage());
         return Result.error(e.getCode(), e.getMessage());
+    }
+
+    /** 业务校验未通过：返回全部违规项（前端逐条标红），HTTP 仍为 200 */
+    @ExceptionHandler(ValidationException.class)
+    public Result<List<Violation>> handleValidation(ValidationException e) {
+        log.warn("校验未通过: {}", e.getViolations());
+        return Result.error("VALIDATION_FAILED", e.getMessage(), e.getViolations());
     }
 
     /** 未登录 */
