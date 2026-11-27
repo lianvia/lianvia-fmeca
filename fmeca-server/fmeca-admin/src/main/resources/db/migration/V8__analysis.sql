@@ -1,0 +1,93 @@
+-- =====================================================================
+-- V8__analysis.sql  分析链表（M2-01）
+-- 任务卡原文写 V3__analysis.sql，但 V3 已被 factory_domain 占用，
+-- 按 M0-04 约定「后续变更一律新增 Vn__」，此处使用 V8。
+-- DDL 见 docs/02 §4.2：fm_record / fm_score
+-- rpn / retest_rpn 为 STORED 生成列，任一分值为 NULL 时结果为 NULL
+-- =====================================================================
+
+-- 7. 功能与 FMEA（31 列 + 系统字段）
+CREATE TABLE IF NOT EXISTS fm_record (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  factory_id    BIGINT UNSIGNED NOT NULL,
+  fm_no         VARCHAR(24) NOT NULL COMMENT 'FM-001',
+  equipment_id  BIGINT UNSIGNED NOT NULL,
+  component_id  BIGINT UNSIGNED NOT NULL,
+  function_desc TEXT NOT NULL,
+  perf_std      TEXT NOT NULL,
+  function_failure TEXT NOT NULL,
+  failure_mode  TEXT NOT NULL,
+  failure_cause TEXT NOT NULL,
+  local_effect  TEXT NOT NULL,
+  final_effect  TEXT NOT NULL,
+  severe_consequence VARCHAR(8) NOT NULL DEFAULT 'N' COMMENT 'Y/N/TBC',
+  prevention    TEXT NOT NULL,
+  detection     TEXT NOT NULL COMMENT '现有探测措施；为“无”时 D 不得小于 9',
+  s             TINYINT UNSIGNED DEFAULT NULL,
+  o             TINYINT UNSIGNED DEFAULT NULL,
+  d             TINYINT UNSIGNED DEFAULT NULL,
+  rpn           INT UNSIGNED GENERATED ALWAYS AS (s * o * d) STORED,
+  risk_level    VARCHAR(8) DEFAULT NULL COMMENT 'EXTREME/HIGH/MEDIUM/LOW（应用层算）',
+  need_rcm      VARCHAR(4) DEFAULT NULL COMMENT 'Y/N（应用层算）',
+  action_priority VARCHAR(16) DEFAULT NULL COMMENT 'URGENT/PLAN/EVAL/ROUTINE',
+  high_severity TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'S≥9 或后果=是 → 1',
+  score_basis   TEXT COMMENT '评分及数据依据（≥20字，含文件号/日期）',
+  o_evidence    VARCHAR(16) DEFAULT NULL COMMENT 'LEDGER/PEER/VENDOR/EXPERT',
+  measure       TEXT COMMENT '建议改进/维护措施',
+  measure_target VARCHAR(16) DEFAULT NULL COMMENT 'S/O/D/COMBO',
+  target_score  TINYINT UNSIGNED DEFAULT NULL,
+  dept_id       BIGINT UNSIGNED DEFAULT NULL,
+  plan_date     DATE DEFAULT NULL,
+  retest_s      TINYINT UNSIGNED DEFAULT NULL,
+  retest_o      TINYINT UNSIGNED DEFAULT NULL,
+  retest_d      TINYINT UNSIGNED DEFAULT NULL,
+  retest_rpn    INT UNSIGNED GENERATED ALWAYS AS (retest_s * retest_o * retest_d) STORED,
+  reduce_rate   DECIMAL(5,4) DEFAULT NULL COMMENT '1 - retest_rpn/rpn',
+  measure_verified_date DATE DEFAULT NULL COMMENT '措施完成验证日期（复评前置）',
+  conclusion    TEXT COMMENT '处置结论/不安排任务理由',
+  rcm_no        VARCHAR(24) DEFAULT NULL COMMENT '关联 RCM 编号（冗余，便于查询）',
+  criteria_version VARCHAR(16) DEFAULT NULL COMMENT '评分所依据的判据库版本',
+  status        VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+  rev INT UNSIGNED NOT NULL DEFAULT 0,
+  deleted TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_by BIGINT UNSIGNED NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_fm_no (factory_id, fm_no),
+  KEY idx_fm_eq (factory_id, equipment_id, status, deleted),
+  KEY idx_fm_cmp (factory_id, component_id),
+  KEY idx_fm_risk (factory_id, risk_level),
+  KEY idx_fm_need (factory_id, need_rcm, status),
+  KEY idx_fm_rcm (factory_id, rcm_no),
+  CONSTRAINT ck_fm_s CHECK (s IS NULL OR (s BETWEEN 1 AND 10)),
+  CONSTRAINT ck_fm_o CHECK (o IS NULL OR (o BETWEEN 1 AND 10)),
+  CONSTRAINT ck_fm_d CHECK (d IS NULL OR (d BETWEEN 1 AND 10)),
+  CONSTRAINT ck_fm_status CHECK (status IN ('DRAFT','PENDING','APPROVED','RETURNED','DISABLED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='功能与FMEA';
+
+-- 8. 评分记录（单人时为 1 条，多人时多轮独立打分）
+CREATE TABLE IF NOT EXISTS fm_score (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  factory_id  BIGINT UNSIGNED NOT NULL,
+  fm_id       BIGINT UNSIGNED NOT NULL,
+  score_round TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '1首次 2复评',
+  scorer_id   BIGINT UNSIGNED NOT NULL,
+  s TINYINT UNSIGNED NOT NULL,
+  o TINYINT UNSIGNED NOT NULL,
+  d TINYINT UNSIGNED NOT NULL,
+  basis       TEXT NOT NULL,
+  criteria_version VARCHAR(16) NOT NULL,
+  discussion  TEXT COMMENT '差异≥3分时的讨论结论',
+  scored_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  rev INT UNSIGNED NOT NULL DEFAULT 0,
+  deleted TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_by BIGINT UNSIGNED NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_score_fm (fm_id, score_round),
+  CONSTRAINT ck_score_range CHECK (s BETWEEN 1 AND 10 AND o BETWEEN 1 AND 10 AND d BETWEEN 1 AND 10)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='S/O/D评分记录';

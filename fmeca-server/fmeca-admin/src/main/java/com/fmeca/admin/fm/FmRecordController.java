@@ -1,0 +1,60 @@
+package com.fmeca.admin.fm;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fmeca.biz.analysis.fm.entity.FmRecord;
+import com.fmeca.biz.analysis.fm.service.FmRecordService;
+import com.fmeca.common.api.Result;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/**
+ * 功能与 FMEA（M2-01）：模型与基础 CRUD。
+ * 编号 FM-{3位} 由后端生成；rpn / retest_rpn 为数据库生成列，只读。
+ * 风险计算、校验器、状态机分别在 M2-02 / M2-03 / M2-08 接入。
+ */
+@RestController
+@RequestMapping("/fm/records")
+@RequiredArgsConstructor
+public class FmRecordController {
+
+    private final FmRecordService fmRecordService;
+
+    @GetMapping("/page")
+    public Result<Page<FmRecord>> page(@RequestParam(defaultValue = "1") long current,
+                                       @RequestParam(defaultValue = "20") long size,
+                                       @RequestParam(required = false) Long equipmentId,
+                                       @RequestParam(required = false) Long componentId,
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String keyword) {
+        return Result.ok(fmRecordService.page(current, size, equipmentId, componentId, status, keyword));
+    }
+
+    /** 某设备全部 FMEA（宽表页按设备加载） */
+    @GetMapping("/by-equipment/{equipmentId}")
+    public Result<List<FmRecord>> byEquipment(@PathVariable Long equipmentId) {
+        return Result.ok(fmRecordService.listByEquipment(equipmentId));
+    }
+
+    @GetMapping("/{id}")
+    public Result<FmRecord> get(@PathVariable Long id) {
+        return Result.ok(fmRecordService.get(id));
+    }
+
+    @PostMapping
+    public Result<FmRecord> create(@RequestBody FmRecord body) {
+        return Result.ok(fmRecordService.create(body));
+    }
+
+    @PutMapping("/{id}")
+    public Result<FmRecord> update(@PathVariable Long id, @RequestBody FmRecord body) {
+        return Result.ok(fmRecordService.update(id, body));
+    }
+
+    @DeleteMapping("/{id}")
+    public Result<Void> delete(@PathVariable Long id) {
+        fmRecordService.delete(id);
+        return Result.ok();
+    }
+}

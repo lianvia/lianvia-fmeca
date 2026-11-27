@@ -1,0 +1,164 @@
+package com.fmeca.biz.analysis.fm.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fmeca.biz.analysis.fm.entity.FmRecord;
+import com.fmeca.biz.analysis.fm.mapper.FmRecordMapper;
+import com.fmeca.common.exception.BizException;
+import com.fmeca.framework.audit.Audit;
+import com.fmeca.framework.audit.AuditContext;
+import com.fmeca.framework.seq.NoGenerator;
+import com.fmeca.framework.seq.SeqKey;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+/**
+ * 功能与 FMEA（M2-01）——模型与基础 CRUD，不含业务规则。
+ *
+ * - 编号 FM-{3位} 厂内全局，由编号服务生成；
+ * - rpn / retest_rpn 是数据库生成列，实体只读，接口传入一律忽略；
+ * - risk_level / need_rcm / action_priority / high_severity 由 M2-02 的风险计算服务落库，
+ *   本卡不做计算，创建时也不接受前端传值；
+ * - 设备/部件归属在创建后不可改（改归属等于换一条分析对象）。
+ */
+@Service
+@RequiredArgsConstructor
+public class FmRecordService {
+
+    private final FmRecordMapper fmRecordMapper;
+    private final NoGenerator noGenerator;
+
+    /** 分页：按设备 / 部件 / 状态 / 关键字筛选 */
+    public Page<FmRecord> page(long current, long size, Long equipmentId, Long componentId,
+                               String status, String keyword) {
+        LambdaQueryWrapper<FmRecord> qw = new LambdaQueryWrapper<>();
+        if (equipmentId != null) {
+            qw.eq(FmRecord::getEquipmentId, equipmentId);
+        }
+        if (componentId != null) {
+            qw.eq(FmRecord::getComponentId, componentId);
+        }
+        if (status != null && !status.isBlank()) {
+            qw.eq(FmRecord::getStatus, status.trim().toUpperCase());
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String k = keyword.trim();
+            qw.and(w -> w.like(FmRecord::getFmNo, k).or().like(FmRecord::getFailureMode, k));
+        }
+        qw.orderByAsc(FmRecord::getFmNo);
+        return fmRecordMapper.selectPage(new Page<>(current, size), qw);
+    }
+
+    /** 某设备下的全部 FMEA（宽表页按设备加载） */
+    public List<FmRecord> listByEquipment(Long equipmentId) {
+        return fmRecordMapper.selectList(new LambdaQueryWrapper<FmRecord>()
+                .eq(FmRecord::getEquipmentId, equipmentId)
+                .orderByAsc(FmRecord::getFmNo));
+    }
+
+    public FmRecord get(Long id) {
+        FmRecord fm = fmRecordMapper.selectById(id);
+        if (fm == null) {
+            throw new BizException("FM_NOT_FOUND", "FMEA 记录不存在：" + id);
+        }
+        return fm;
+    }
+
+    @Audit(bizType = "FM", action = "CREATE")
+    @Transactional(rollbackFor = Exception.class)
+    public FmRecord create(FmRecord input) {
+        if (input.getEquipmentId() == null || input.getComponentId() == null) {
+            throw new BizException("FM_REF_REQUIRED", "必须选择设备与部件");
+        }
+        requireBasics(input);
+
+        FmRecord fm = new FmRecord();
+        fm.setEquipmentId(input.getEquipmentId());
+        fm.setComponentId(input.getComponentId());
+        applyEditable(input, fm);
+        fm.setStatus("DRAFT");
+        fm.setRev(0);
+        fm.setDeleted(0);
+        fm.setFmNo(noGenerator.next(SeqKey.FM, null));
+        fmRecordMapper.insert(fm);
+        AuditContext.bizNo(fm.getFmNo());
+        // 读回生成列 rpn
+        return fmRecordMapper.selectById(fm.getId());
+    }
+
+    @Audit(bizType = "FM", action = "UPDATE", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public FmRecord update(Long id, FmRecord input) {
+        FmRecord old = get(id);
+        if (input.getFmNo() != null && !input.getFmNo().isBlank()
+                && !input.getFmNo().trim().equals(old.getFmNo())) {
+            throw new BizException("FM_NO_IMMUTABLE", "FMEA 编号不允许修改：" + old.getFmNo());
+        }
+        if ((input.getEquipmentId() != null && !input.getEquipmentId().equals(old.getEquipmentId()))
+                || (input.getComponentId() != null && !input.getComponentId().equals(old.getComponentId()))) {
+            throw new BizException("FM_REF_IMMUTABLE", "设备/部件不允许改挂，请新建记录");
+        }
+        AuditContext.snapshotBefore(old);
+        AuditContext.bizNo(old.getFmNo());
+        applyEditable(input, old);
+        fmRecordMapper.updateById(old);
+        return fmRecordMapper.selectById(id);
+    }
+
+    @Audit(bizType = "FM", action = "DELETE", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Long id) {
+        FmRecord old = get(id);
+        AuditContext.snapshotBefore(old);
+        AuditContext.bizNo(old.getFmNo());
+        fmRecordMapper.deleteById(id);
+    }
+
+    // ------------------------------------------------------------------
+
+    /** 业务字段整体复制；生成列与系统计算列不在此列 */
+    private void applyEditable(FmRecord in, FmRecord target) {
+        target.setFunctionDesc(in.getFunctionDesc());
+        target.setPerfStd(in.getPerfStd());
+        target.setFunctionFailure(in.getFunctionFailure());
+        target.setFailureMode(in.getFailureMode());
+        target.setFailureCause(in.getFailureCause());
+        target.setLocalEffect(in.getLocalEffect());
+        target.setFinalEffect(in.getFinalEffect());
+        target.setSevereConsequence(in.getSevereConsequence() == null ? "N" : in.getSevereConsequence());
+        target.setPrevention(in.getPrevention());
+        target.setDetection(in.getDetection());
+        target.setS(in.getS());
+        target.setO(in.getO());
+        target.setD(in.getD());
+        target.setScoreBasis(in.getScoreBasis());
+        target.setOEvidence(in.getOEvidence());
+        target.setMeasure(in.getMeasure());
+        target.setMeasureTarget(in.getMeasureTarget());
+        target.setTargetScore(in.getTargetScore());
+        target.setDeptId(in.getDeptId());
+        target.setPlanDate(in.getPlanDate());
+        target.setRetestS(in.getRetestS());
+        target.setRetestO(in.getRetestO());
+        target.setRetestD(in.getRetestD());
+        target.setMeasureVerifiedDate(in.getMeasureVerifiedDate());
+        target.setConclusion(in.getConclusion());
+        target.setCriteriaVersion(in.getCriteriaVersion());
+    }
+
+    private void requireBasics(FmRecord in) {
+        String[] labels = {"设备功能", "性能标准", "功能失效", "失效模式", "失效原因",
+                "局部影响", "最终影响", "现有预防措施", "现有探测措施"};
+        String[] values = {in.getFunctionDesc(), in.getPerfStd(), in.getFunctionFailure(),
+                in.getFailureMode(), in.getFailureCause(), in.getLocalEffect(),
+                in.getFinalEffect(), in.getPrevention(), in.getDetection()};
+        for (int i = 0; i < labels.length; i++) {
+            if (values[i] == null || values[i].isBlank()) {
+                throw new BizException("FM_FIELD_REQUIRED", labels[i] + "不能为空");
+            }
+        }
+    }
+}
