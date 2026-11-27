@@ -48,10 +48,10 @@
             <artifactId>sa-token-spring-boot3-starter</artifactId>
         </dependency>
 
-        <!-- Redisson（Redis） -->
+        <!-- Redis（Lettuce + StringRedisTemplate） -->
         <dependency>
-            <groupId>org.redisson</groupId>
-            <artifactId>redisson-spring-boot-starter</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
 
         <!-- Flyway（数据库迁移，版本由 Spring Boot BOM 管理） -->
