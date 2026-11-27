@@ -1,0 +1,15 @@
+# Docker 构建上下文忽略（上下文为仓库根目录，见 deploy/docker-compose.yml）
+.git
+.gitignore
+.idea
+.vscode
+.tmp
+docs
+node_modules
+**/node_modules
+**/target
+# 应用 jar 例外：镜像构建必须拿到它
+!fmeca-server/fmeca-admin/target/fmeca-admin.jar
+deploy/data
+deploy/.env
+*.log
