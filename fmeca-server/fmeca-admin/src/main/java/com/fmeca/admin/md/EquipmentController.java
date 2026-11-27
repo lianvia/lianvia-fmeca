@@ -2,6 +2,7 @@ package com.fmeca.admin.md;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fmeca.biz.analysis.md.entity.Equipment;
+import com.fmeca.biz.analysis.md.service.EquipmentCopyService;
 import com.fmeca.biz.analysis.md.service.EquipmentService;
 import com.fmeca.common.api.Result;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 public class EquipmentController {
 
     private final EquipmentService equipmentService;
+    private final EquipmentCopyService equipmentCopyService;
 
     /** 分页列表：产线 / 工位 / 关键性 / 状态 / 关键字 */
     @GetMapping("/page")
@@ -50,5 +52,14 @@ public class EquipmentController {
     public Result<Void> delete(@PathVariable Long id) {
         equipmentService.delete(id);
         return Result.ok();
+    }
+
+    /**
+     * 以现有设备为模板复制（M1-07）：复制设备档案 + 部件清单，编号全部重新生成。
+     * 不复制 FMEA / RCM / 标准（模板套用在 M6）。
+     */
+    @PostMapping("/{id}/copy")
+    public Result<Equipment> copy(@PathVariable Long id) {
+        return Result.ok(equipmentCopyService.copy(id));
     }
 }
