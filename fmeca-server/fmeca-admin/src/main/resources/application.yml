@@ -17,3 +17,18 @@ management:
   endpoint:
     health:
       show-details: WHEN_AUTHORIZED
+
+# Sa-Token 配置
+sa-token:
+  token-name: Authorization
+  is-concurrent: true
+  is-share: false
+  timeout: 2592000          # 30 天
+  jwt-secret-key: fmeca-change-me-in-prod-0123456789abcdef
+
+# springdoc 接口文档（仅开发环境）
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
