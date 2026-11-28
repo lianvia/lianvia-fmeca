@@ -9,7 +9,13 @@
 
 export type WideColumnFixed = 'left' | 'right'
 
-export type WideEditorType = 'text' | 'number'
+export type WideEditorType = 'text' | 'number' | 'select' | 'date'
+
+/** 选择列的可选值（value 保持原始类型，后端直接收码值） */
+export interface WideOption {
+  label: string
+  value: string | number
+}
 
 export interface WideColumn {
   field: string
@@ -21,7 +27,16 @@ export interface WideColumn {
   /** 只读列：不可编辑、粘贴跳过（如生成列 rpn / 应用层计算的等级列） */
   readonly?: boolean
   editor?: WideEditorType
-  /** 单元格展示格式化，缺省直接显示原值 */
+  /** editor=select 时的可选值；也用于单元格按码值显示中文 */
+  options?: WideOption[]
+  /** 数字列的取值范围（s/o/d 为 1~10） */
+  min?: number
+  max?: number
+  /** 行级可编辑判定：返回 false 时该行此列不可编辑（如已保存行的部件不可改挂） */
+  editable?: (row: Record<string, any>) => boolean
+  /** 粘贴是否允许写入；选择列/引用列设为 false，避免粘进不存在的码值 */
+  pasteable?: boolean
+  /** 单元格展示格式化，缺省直接显示原值（选择列按 options 显示中文） */
   formatter?: (value: unknown, row: Record<string, any>) => string
 }
 

@@ -22,12 +22,19 @@ const props = withDefaults(
     userKey?: string
     height?: number | string
     emptyText?: string
+    /** 是否显示行操作列（内容由 #actions 插槽提供） */
+    showActions?: boolean
+    actionWidth?: number
+    actionTitle?: string
   }>(),
   {
     rowKey: 'id',
     userKey: '',
     height: '100%',
-    emptyText: '暂无数据'
+    emptyText: '暂无数据',
+    showActions: false,
+    actionWidth: 92,
+    actionTitle: '操作'
   }
 )
 
@@ -82,6 +89,12 @@ function display(row: Record<string, any>, col: WideColumn): string {
   if (value === null || value === undefined) {
     return ''
   }
+  if (col.options) {
+    const hit = col.options.find((opt) => String(opt.value) === String(value))
+    if (hit) {
+      return hit.label
+    }
+  }
   return String(value)
 }
 
@@ -89,8 +102,12 @@ function cellClassName({ row, column }: any): string {
   return errorOf(row, column.field) ? 'wt-cell-error' : ''
 }
 
-function beforeEdit({ column }: any): boolean {
-  return !isReadonly(column.field)
+function beforeEdit({ row, column }: any): boolean {
+  if (isReadonly(column.field)) {
+    return false
+  }
+  const col = props.columns.find((item) => item.field === column.field)
+  return col?.editable ? col.editable(row) : true
 }
 
 function closeEdit() {
@@ -194,7 +211,7 @@ function handlePaste(event: ClipboardEvent) {
         truncatedCells += 1
         return
       }
-      if (targetCol.readonly) {
+      if (targetCol.readonly || targetCol.pasteable === false) {
         if (raw.trim() !== '') {
           skippedFields.add(targetCol.field)
         }
@@ -217,7 +234,7 @@ function handlePaste(event: ClipboardEvent) {
     const titles = [...skippedFields]
       .map((field) => props.columns.find((col) => col.field === field)?.title ?? field)
       .join('、')
-    ElMessage.warning(`已跳过只读列：${titles}（原值保持不变）`)
+    ElMessage.warning(`已跳过只读/选择列：${titles}（原值保持不变）`)
   }
   if (truncatedCells > 0) {
     ElMessage.warning(`粘贴超出表格范围，${truncatedCells} 个单元格已丢弃`)
@@ -279,7 +296,7 @@ defineExpose({
         <slot name="toolbar" />
       </div>
       <div class="wt-toolbar__right">
-        <span class="wt-toolbar__tip">只读列不参与粘贴</span>
+        <span class="wt-toolbar__tip">只读/选择列不参与粘贴</span>
         <el-popover placement="bottom-end" :width="340" trigger="click">
           <template #reference>
             <el-button size="small">列设置</el-button>
@@ -353,15 +370,42 @@ defineExpose({
             </span>
           </template>
           <template #edit="{ row }">
+            <select
+              v-if="col.editor === 'select'"
+              v-model="row[col.field]"
+              class="wt-editor wt-editor--select"
+              @change="closeEdit"
+              @keydown.esc.prevent="closeEdit"
+              @blur="closeEdit"
+            >
+              <option :value="null">（空）</option>
+              <option v-for="opt in col.options" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
             <input
-              v-if="!col.readonly"
+              v-else-if="!col.readonly"
               v-model="row[col.field]"
               class="wt-editor"
-              :type="col.editor === 'number' ? 'number' : 'text'"
+              :type="col.editor === 'number' ? 'number' : col.editor === 'date' ? 'date' : 'text'"
+              :min="col.min"
+              :max="col.max"
               @keydown.enter.prevent="closeEdit"
               @keydown.esc.prevent="closeEdit"
               @blur="closeEdit"
             />
+          </template>
+        </vxe-column>
+        <vxe-column
+          v-if="props.showActions"
+          field="__actions"
+          :title="props.actionTitle"
+          :width="props.actionWidth"
+          fixed="right"
+          align="center"
+        >
+          <template #default="{ row }">
+            <slot name="actions" :row="row" />
           </template>
         </vxe-column>
       </vxe-table>
@@ -468,6 +512,11 @@ defineExpose({
   border-radius: 2px;
   outline: none;
   font-size: 13px;
+  background: #fff;
+}
+
+.wt-editor--select {
+  padding: 0 2px;
 }
 
 :deep(.wt-col-readonly) {

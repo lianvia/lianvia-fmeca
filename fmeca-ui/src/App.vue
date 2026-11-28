@@ -1,7 +1,66 @@
 <script setup lang="ts">
-import { useRoute } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { listFactories, type Factory } from '@/api/md'
+import { logout } from '@/api/auth'
+import { clearLogin, isLoggedIn, session, switchFactory } from '@/session'
 
+/**
+ * 应用外壳：标题栏 + 工厂切换 + 登录态。
+ * 工厂切换只改 localStorage 与 session，页面通过 watch(session.factoryId) 自行重载数据。
+ */
 const route = useRoute()
+const router = useRouter()
+
+const factories = ref<Factory[]>([])
+const logged = ref(isLoggedIn())
+
+const visibleFactories = computed(() =>
+  factories.value.filter((item) => session.factoryIds.includes(item.id))
+)
+
+async function loadFactories() {
+  if (!isLoggedIn()) {
+    factories.value = []
+    return
+  }
+  try {
+    factories.value = await listFactories()
+  } catch {
+    // 工厂列表失败不阻断业务页，页头工厂下拉留空即可
+    factories.value = []
+  }
+}
+
+function onFactoryChange(factoryId: number) {
+  switchFactory(factoryId)
+  const hit = visibleFactories.value.find((item) => item.id === factoryId)
+  ElMessage.success(`已切换到 ${hit ? hit.factoryName : factoryId} 号工厂`)
+}
+
+async function doLogout() {
+  try {
+    await logout()
+  } catch {
+    // 登出接口异常不阻断本地清理
+  }
+  clearLogin()
+  logged.value = false
+  await router.replace('/login')
+}
+
+onMounted(loadFactories)
+
+watch(
+  () => route.fullPath,
+  () => {
+    logged.value = isLoggedIn()
+    if (logged.value && factories.value.length === 0) {
+      void loadFactories()
+    }
+  }
+)
 </script>
 
 <template>
@@ -9,6 +68,26 @@ const route = useRoute()
     <header class="app-shell__bar">
       <span class="app-shell__brand">FMEA-RCM 设备维护标准管理系统</span>
       <span class="app-shell__crumb">{{ route.meta.title }}</span>
+      <div class="app-shell__right">
+        <template v-if="logged">
+          <el-select
+            :model-value="session.factoryId ?? undefined"
+            class="app-shell__factory"
+            size="small"
+            placeholder="选择工厂"
+            @change="onFactoryChange"
+          >
+            <el-option
+              v-for="item in visibleFactories"
+              :key="item.id"
+              :label="`${item.factoryCode} · ${item.factoryName}`"
+              :value="item.id"
+            />
+          </el-select>
+          <span class="app-shell__user">{{ session.nickName || '已登录' }}</span>
+          <el-button link size="small" class="app-shell__logout" @click="doLogout">退出</el-button>
+        </template>
+      </div>
     </header>
     <main class="app-shell__main">
       <router-view />
@@ -42,6 +121,26 @@ const route = useRoute()
 
 .app-shell__crumb {
   font-size: 12px;
+  color: #a9b4c2;
+}
+
+.app-shell__right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.app-shell__factory {
+  width: 200px;
+}
+
+.app-shell__user {
+  font-size: 12px;
+  color: #d6dde7;
+}
+
+.app-shell__logout {
   color: #a9b4c2;
 }
 
