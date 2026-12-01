@@ -28,6 +28,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -107,6 +109,7 @@ public class FmRecordService {
         fm.setComponentId(input.getComponentId());
         applyEditable(input, fm);
         applyCriteriaVersion(fm);
+        applyReduceRate(fm);
         validateSave(fm);
         applyRisk(fm);
         fm.setStatus("DRAFT");
@@ -117,8 +120,9 @@ public class FmRecordService {
         AuditContext.bizNo(fm.getFmNo());
         // 读回生成列 rpn
         FmRecord saved = fmRecordMapper.selectById(fm.getId());
-        // 创建时即打了分：落一条评分记录（首轮）
-        recordScore(saved);
+        // 创建时即打了分：落首轮评分；若同时填了复评则落第 2 轮
+        recordScore(saved, 1, saved.getS(), saved.getO(), saved.getD());
+        recordScore(saved, 2, saved.getRetestS(), saved.getRetestO(), saved.getRetestD());
         return saved;
     }
 
@@ -137,10 +141,14 @@ public class FmRecordService {
         Integer oldS = old.getS();
         Integer oldO = old.getO();
         Integer oldD = old.getD();
+        Integer oldRetestS = old.getRetestS();
+        Integer oldRetestO = old.getRetestO();
+        Integer oldRetestD = old.getRetestD();
         AuditContext.snapshotBefore(old);
         AuditContext.bizNo(old.getFmNo());
         applyEditable(input, old);
         applyCriteriaVersion(old);
+        applyReduceRate(old);
         validateSave(old);
         applyRisk(old);
         fmRecordMapper.updateById(old);
@@ -150,7 +158,14 @@ public class FmRecordService {
                 || !Objects.equals(oldO, saved.getO())
                 || !Objects.equals(oldD, saved.getD());
         if (scoreChanged) {
-            recordScore(saved);
+            recordScore(saved, 1, saved.getS(), saved.getO(), saved.getD());
+        }
+        // 复评分变化：单项变化也算触发（三项是否齐全由 RetestGate 把关）
+        boolean retestChanged = !Objects.equals(oldRetestS, saved.getRetestS())
+                || !Objects.equals(oldRetestO, saved.getRetestO())
+                || !Objects.equals(oldRetestD, saved.getRetestD());
+        if (retestChanged) {
+            recordScore(saved, 2, saved.getRetestS(), saved.getRetestO(), saved.getRetestD());
         }
         return saved;
     }
@@ -237,27 +252,56 @@ public class FmRecordService {
     }
 
     /**
-     * 写一条评分记录（M2-06）：评分人、打分时间、依据与判据版本。
-     * 单人时每人一条；复评轮次由 M2-07 扩展。
+     * 风险降低率 = 1 − 复评RPN ÷ RPN（BR-6.1.5），保留 4 位小数；
+     * 复评 S/O/D 未填齐时清空，避免残留上次结果。
      */
-    private void recordScore(FmRecord fm) {
-        if (fm.getS() == null || fm.getO() == null || fm.getD() == null) {
+    private void applyReduceRate(FmRecord fm) {
+        if (fm.getS() == null || fm.getO() == null || fm.getD() == null
+                || fm.getRetestS() == null || fm.getRetestO() == null || fm.getRetestD() == null) {
+            fm.setReduceRate(null);
+            return;
+        }
+        long rpn = (long) fm.getS() * fm.getO() * fm.getD();
+        long retestRpn = (long) fm.getRetestS() * fm.getRetestO() * fm.getRetestD();
+        fm.setReduceRate(BigDecimal.valueOf(rpn - retestRpn)
+                .divide(BigDecimal.valueOf(rpn), 4, RoundingMode.HALF_UP));
+    }
+
+    /**
+     * 写一条评分记录：round 1 首次打分、round 2 复评。
+     * 依据优先取评分依据；复评时补上措施验证日期，保证第 2 轮可追溯。
+     */
+    private void recordScore(FmRecord fm, int round, Integer s, Integer o, Integer d) {
+        if (s == null || o == null || d == null) {
             return;
         }
         FmScore score = new FmScore();
         score.setFmId(fm.getId());
-        score.setScoreRound(1);
+        score.setScoreRound(round);
         Long userId = userFacade.currentUserId();
         score.setScorerId(userId == null ? 0L : userId);
-        score.setS(fm.getS());
-        score.setO(fm.getO());
-        score.setD(fm.getD());
-        score.setBasis(fm.getScoreBasis());
-        score.setCriteriaVersion(fm.getCriteriaVersion());
+        score.setS(s);
+        score.setO(o);
+        score.setD(d);
+        score.setBasis(scoreBasisFor(fm, round));
+        String version = fm.getCriteriaVersion();
+        if (version == null || version.isBlank()) {
+            version = sodService.activeVersion().getVersion();
+        }
+        score.setCriteriaVersion(version);
         score.setScoredAt(LocalDateTime.now());
         score.setRev(0);
         score.setDeleted(0);
         fmScoreMapper.insert(score);
+    }
+
+    private String scoreBasisFor(FmRecord fm, int round) {
+        String base = fm.getScoreBasis() == null ? "" : fm.getScoreBasis().trim();
+        if (round == 2 && fm.getMeasureVerifiedDate() != null) {
+            String prefix = "复评依据：措施验证 " + fm.getMeasureVerifiedDate();
+            return base.isEmpty() ? prefix : prefix + "；" + base;
+        }
+        return base.isEmpty() ? "（未填写评分依据）" : base;
     }
 
     /**

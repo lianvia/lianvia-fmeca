@@ -46,6 +46,65 @@ function lookup(labels: Record<string, string>) {
   return (value: unknown) => (value === null || value === undefined ? '' : labels[String(value)] ?? String(value))
 }
 
+function toNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') {
+    return null
+  }
+  const num = Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+/** 复评必须建立在"措施验证日期"之上（BR-6.2.12）；未填日期时复评列不可编辑 */
+function retestEditable(row: Record<string, any>): boolean {
+  const value = row.measureVerifiedDate
+  return value !== null && value !== undefined && String(value).trim() !== ''
+}
+
+/** 风险降低率展示：负数为错误、<30% 提示措施效果有限（BR-6.1.5 / FR-3.7） */
+function formatReduceRate(value: unknown, row: Record<string, any>): string {
+  const s = toNumber(row.s)
+  const o = toNumber(row.o)
+  const d = toNumber(row.d)
+  const rs = toNumber(row.retestS)
+  const ro = toNumber(row.retestO)
+  const rd = toNumber(row.retestD)
+  const hasRetest = rs !== null || ro !== null || rd !== null
+  let rate: number | null
+  if (hasRetest) {
+    if (rs === null || ro === null || rd === null || s === null || o === null || d === null) {
+      return ''
+    }
+    const rpn = s * o * d
+    if (rpn <= 0) {
+      return ''
+    }
+    rate = 1 - (rs * ro * rd) / rpn
+  } else {
+    rate = toNumber(value)
+  }
+  if (rate === null) {
+    return ''
+  }
+  const pct = (rate * 100).toFixed(2).replace(/\.?0+$/, '')
+  if (rate < 0) {
+    return `${pct}%（评分或措施有误）`
+  }
+  if (rate < 0.3) {
+    return `${pct}%（措施效果有限）`
+  }
+  return `${pct}%`
+}
+
+function retestRpnText(value: unknown, row: Record<string, any>): string {
+  const rs = toNumber(row.retestS)
+  const ro = toNumber(row.retestO)
+  const rd = toNumber(row.retestD)
+  if (rs !== null && ro !== null && rd !== null) {
+    return String(rs * ro * rd)
+  }
+  return value === null || value === undefined ? '' : String(value)
+}
+
 export const FMEA_COLUMNS: WideColumn[] = [
   { field: 'fmNo', title: 'FMEA编号', width: 100, fixed: 'left', readonly: true },
   { field: 'equipmentId', title: '设备编号', width: 118, fixed: 'left', readonly: true },
@@ -125,18 +184,26 @@ export const FMEA_COLUMNS: WideColumn[] = [
   { field: 'targetScore', title: '目标分值', width: 84, align: 'center', editor: 'number', min: 1, max: 10 },
   { field: 'deptId', title: '责任部门ID', width: 94, align: 'center', editor: 'number' },
   { field: 'planDate', title: '计划完成日', width: 118, align: 'center', editor: 'date' },
-  { field: 'retestS', title: '复评S', width: 74, align: 'center', editor: 'number', min: 1, max: 10 },
-  { field: 'retestO', title: '复评O', width: 74, align: 'center', editor: 'number', min: 1, max: 10 },
-  { field: 'retestD', title: '复评D', width: 74, align: 'center', editor: 'number', min: 1, max: 10 },
-  { field: 'retestRpn', title: '复评RPN', width: 86, align: 'center', fixed: 'right', readonly: true },
+  { field: 'retestS', title: '复评S', width: 74, align: 'center', editor: 'number', min: 1, max: 10, editable: retestEditable },
+  { field: 'retestO', title: '复评O', width: 74, align: 'center', editor: 'number', min: 1, max: 10, editable: retestEditable },
+  { field: 'retestD', title: '复评D', width: 74, align: 'center', editor: 'number', min: 1, max: 10, editable: retestEditable },
   {
-    field: 'reduceRate',
-    title: '风险降低率',
-    width: 100,
+    field: 'retestRpn',
+    title: '复评RPN',
+    width: 86,
     align: 'center',
     fixed: 'right',
     readonly: true,
-    formatter: (value) => (value === null || value === undefined ? '' : `${(Number(value) * 100).toFixed(2)}%`)
+    formatter: retestRpnText
+  },
+  {
+    field: 'reduceRate',
+    title: '风险降低率',
+    width: 150,
+    align: 'center',
+    fixed: 'right',
+    readonly: true,
+    formatter: formatReduceRate
   },
   { field: 'measureVerifiedDate', title: '措施验证日期', width: 118, align: 'center', editor: 'date' },
   { field: 'conclusion', title: '处置结论/不安排理由', width: 200 },

@@ -50,7 +50,23 @@ async function doLogout() {
   await router.replace('/login')
 }
 
-onMounted(loadFactories)
+onMounted(async () => {
+  logged.value = isLoggedIn()
+  if (!logged.value) {
+    return
+  }
+  // token 在但档案丢失/工厂未选：无法附加 X-Factory-Id，先自愈，否则所有业务查询都会 500
+  if (session.factoryIds.length === 0) {
+    clearLogin()
+    logged.value = false
+    await router.replace('/login')
+    return
+  }
+  if (session.factoryId === null) {
+    switchFactory(session.factoryIds[0])
+  }
+  await loadFactories()
+})
 
 watch(
   () => route.fullPath,

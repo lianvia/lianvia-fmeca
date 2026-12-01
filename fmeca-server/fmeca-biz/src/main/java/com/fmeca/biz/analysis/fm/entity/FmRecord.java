@@ -86,6 +86,7 @@ public class FmRecord {
     private String scoreBasis;
 
     /** LEDGER/PEER/VENDOR/EXPERT */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String oEvidence;
 
     /** 显式命名，避免 Jackson 把 getOEvidence 推导成 oevidence（与前端契约不一致） */
@@ -102,18 +103,26 @@ public class FmRecord {
     private String measure;
 
     /** S/O/D/COMBO */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String measureTarget;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Integer targetScore;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Long deptId;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDate planDate;
 
+    /** 复评分：允许清空（清空后降低率一并置空） */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Integer retestS;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Integer retestO;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Integer retestD;
 
     /** 生成列 retest_s*retest_o*retest_d */
@@ -121,14 +130,19 @@ public class FmRecord {
     private Integer retestRpn;
 
     /** 风险降低率 1 - retest_rpn/rpn，应用层计算 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private BigDecimal reduceRate;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private LocalDate measureVerifiedDate;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String conclusion;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String rcmNo;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String criteriaVersion;
 
     /** DRAFT/PENDING/APPROVED/RETURNED/DISABLED */

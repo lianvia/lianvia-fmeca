@@ -69,6 +69,36 @@ export function setUserKey(key: string) {
   write(USER_KEY, key)
 }
 
+const PROFILE_KEY = 'fmeca:profile'
+
+/**
+ * 当前请求应带的工厂：优先 fmeca:factoryId；
+ * 若用户已登录但本机还没写过工厂（例如刷新后 App 尚未挂载），
+ * 从登录档案里取第一个可访问工厂兜底，避免业务查询因缺 X-Factory-Id 直接 500。
+ */
+function resolveFactoryId(): number | null {
+  const direct = getFactoryId()
+  if (direct !== null) {
+    return direct
+  }
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY)
+    if (!raw) {
+      return null
+    }
+    const parsed = JSON.parse(raw) as { factoryIds?: unknown }
+    const ids = Array.isArray(parsed.factoryIds) ? parsed.factoryIds.map(Number) : []
+    const first = ids.find((id) => Number.isFinite(id))
+    if (first === undefined) {
+      return null
+    }
+    setFactoryId(first)
+    return first
+  } catch {
+    return null
+  }
+}
+
 function toApiError(message: string, code: string, data?: unknown): ApiError {
   const error = new Error(message) as ApiError
   error.code = code
@@ -82,7 +112,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (token) {
     headers.Authorization = token
   }
-  const factoryId = getFactoryId()
+  const factoryId = resolveFactoryId()
   if (factoryId !== null) {
     headers['X-Factory-Id'] = String(factoryId)
   }

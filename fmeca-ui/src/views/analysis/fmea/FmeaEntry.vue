@@ -130,6 +130,12 @@ function isEmpty(value: unknown): boolean {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
 }
 
+/** 本地日期 YYYY-MM-DD，用于"措施验证日期不得晚于今天"比较 */
+function todayText(): string {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
 function notifyError(error: unknown) {
   const err = error as ApiError
   ElMessage.error(err?.message || '操作失败')
@@ -154,6 +160,11 @@ async function loadCriteria() {
 function onTableCellClick({ row, field }: { row: Record<string, any>; field: string }) {
   const kind = SCORE_FIELDS[field]
   if (!kind) {
+    return
+  }
+  // 复评前置：未填措施验证日期时不允许复评（BR-6.2.12）
+  if (field.startsWith('retest') && isEmpty(row.measureVerifiedDate)) {
+    ElMessage.warning('请先填写“措施验证日期”（不得晚于今天）再复评')
     return
   }
   scoreRow.value = row as Row
@@ -469,6 +480,38 @@ function validateRows(targets: Row[]): WideCellError[] {
         })
       }
     }
+    // M2-07：复评前置（措施验证日期）与降低率合理性
+    const retestAny = !isEmpty(row.retestS) || !isEmpty(row.retestO) || !isEmpty(row.retestD)
+    if (retestAny) {
+      const retestAll = !isEmpty(row.retestS) && !isEmpty(row.retestO) && !isEmpty(row.retestD)
+      if (!retestAll) {
+        errors.push({ rowId: row.id, field: 'retestS', msg: '复评 S/O/D 必须三项同时填写' })
+      }
+      if (isEmpty(row.measureVerifiedDate)) {
+        errors.push({
+          rowId: row.id,
+          field: 'measureVerifiedDate',
+          msg: '填复评分前必须填写“措施完成验证日期”（不得晚于今天）'
+        })
+      } else if (String(row.measureVerifiedDate) > todayText()) {
+        errors.push({
+          rowId: row.id,
+          field: 'measureVerifiedDate',
+          msg: '措施完成验证日期不能晚于今天'
+        })
+      }
+      if (retestAll && !isEmpty(row.s) && !isEmpty(row.o) && !isEmpty(row.d)) {
+        const rpn = Number(row.s) * Number(row.o) * Number(row.d)
+        const retestRpn = Number(row.retestS) * Number(row.retestO) * Number(row.retestD)
+        if (rpn > 0 && retestRpn > rpn) {
+          errors.push({
+            rowId: row.id,
+            field: 'reduceRate',
+            msg: '评分或措施有误：复评 RPN 高于初始 RPN（风险降低率为负）'
+          })
+        }
+      }
+    }
   }
   return errors
 }
@@ -503,7 +546,9 @@ async function saveAll() {
         const index = rows.value.findIndex((item) => item === row)
         if (index >= 0) {
           const savedRow = { ...saved } as Row
-          rows.value.splice(index, 1, savedRow)
+          // 必须整组替换而非原地 splice：宽表按数组快照持有行对象，
+          // 原地替换后表格仍绑旧对象，再次编辑会写进脱离的旧行导致丢失
+          rows.value = rows.value.map((item, i) => (i === index ? savedRow : item))
           // 侧栏正打开该行时同步刷新评分记录
           if (scoreRow.value && !isNew(scoreRow.value) && Number(scoreRow.value.id) === Number(row.id)) {
             scoreRow.value = savedRow
