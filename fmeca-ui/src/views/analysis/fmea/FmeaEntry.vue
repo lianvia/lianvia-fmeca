@@ -10,7 +10,17 @@ import type {
 } from '@/components/WideTable/types'
 import { session } from '@/session'
 import { listComponents, pageEquipment, type Component, type Equipment } from '@/api/md'
-import { createRecord, deleteRecord, listByEquipment, updateRecord } from '@/api/fm'
+import {
+  createRecord,
+  deleteRecord,
+  listByEquipment,
+  listScores,
+  scoreCounts,
+  updateRecord,
+  type FmScore
+} from '@/api/fm'
+import { activeVersion, listCriteria, type SodCriteria } from '@/api/sod'
+import ScorePanel from '@/components/ScorePanel/ScorePanel.vue'
 import type { ApiError } from '@/api/http'
 import {
   DATE_FIELDS,
@@ -48,6 +58,33 @@ const equipmentId = ref<number | null>(null)
 const loadedEquipmentId = ref<number | null>(null)
 const components = ref<Component[]>([])
 let tmpSeq = 0
+
+/** 评分侧栏（M2-06） */
+const criteria = ref<SodCriteria[]>([])
+const criteriaVersion = ref('')
+const scorePanelVisible = ref(false)
+const scoreKind = ref<'S' | 'O' | 'D'>('S')
+const scoreField = ref('s')
+const scoreRow = ref<Row | null>(null)
+const scoreHistory = ref<FmScore[]>([])
+const scoreHistoryLoading = ref(false)
+/** 关键性=高 且评分记录不足 2 条时的提示（BR-6.2.13） */
+const dualScoreHint = ref('')
+
+const SCORE_FIELDS: Record<string, 'S' | 'O' | 'D'> = {
+  s: 'S',
+  o: 'O',
+  d: 'D',
+  retestS: 'S',
+  retestO: 'O',
+  retestD: 'D'
+}
+
+const currentScore = computed(() => {
+  const value = scoreRow.value?.[scoreField.value]
+  return value === null || value === undefined || value === '' ? null : Number(value)
+})
+const scoreRowLabel = computed(() => (scoreRow.value ? rowTitle(scoreRow.value) : ''))
 
 const currentEquipment = computed(
   () => equipmentList.value.find((item) => item.id === loadedEquipmentId.value) ?? null
@@ -98,6 +135,83 @@ function notifyError(error: unknown) {
   ElMessage.error(err?.message || '操作失败')
 }
 
+// ---------------------------------------------------------------- 判据侧栏（M2-06）
+
+/** 判据库一次性加载：30 条 S/O/D + 当前启用版本号 */
+async function loadCriteria() {
+  try {
+    const [list, version] = await Promise.all([listCriteria(), activeVersion()])
+    criteria.value = list
+    criteriaVersion.value = version?.version ?? ''
+  } catch {
+    // 判据库不可用时不阻断录入，侧栏给出空态提示
+    criteria.value = []
+    criteriaVersion.value = ''
+  }
+}
+
+/** 点击 S/O/D（含复评列）时浮出侧栏，默认定位到对应判据页 */
+function onTableCellClick({ row, field }: { row: Record<string, any>; field: string }) {
+  const kind = SCORE_FIELDS[field]
+  if (!kind) {
+    return
+  }
+  scoreRow.value = row as Row
+  scoreField.value = field
+  scoreKind.value = kind
+  scorePanelVisible.value = true
+  void loadScoreHistory(row as Row)
+}
+
+async function loadScoreHistory(row: Row) {
+  scoreHistory.value = []
+  if (isNew(row)) {
+    return
+  }
+  scoreHistoryLoading.value = true
+  try {
+    scoreHistory.value = await listScores(Number(row.id))
+  } catch {
+    scoreHistory.value = []
+  } finally {
+    scoreHistoryLoading.value = false
+  }
+}
+
+/** 侧栏点分值：直接回填当前单元格并结束编辑，保证与手输走同一条保存路径 */
+function pickScore(score: number) {
+  const row = scoreRow.value
+  if (!row) {
+    return
+  }
+  row[scoreField.value] = score
+  if (!isNew(row)) {
+    dirty.add(row.id)
+  }
+  tableRef.value?.closeEdit()
+}
+
+/** 关键性=高 且设备下存在评分记录不足 2 条的 FMEA → 提示第二人独立打分 */
+async function refreshDualScoring() {
+  dualScoreHint.value = ''
+  if (currentEquipment.value?.criticality !== 'HIGH' || loadedEquipmentId.value === null) {
+    return
+  }
+  try {
+    const counts = await scoreCounts(loadedEquipmentId.value)
+    const lacking = rows.value.filter(
+      (row) => !isNew(row) && (counts[String(row.id)] ?? 0) < 2
+    )
+    if (lacking.length > 0) {
+      const sample = lacking[0].fmNo ?? '未编号行'
+      dualScoreHint.value =
+        `设备关键性=高：${lacking.length} 条记录评分不足 2 条（如 ${sample}），建议第二人独立打分（BR-6.2.13）`
+    }
+  } catch {
+    // 提示查询失败不影响录入
+  }
+}
+
 // ---------------------------------------------------------------- 数据加载
 
 async function loadEquipments(keyword?: string) {
@@ -129,6 +243,7 @@ async function selectEquipment(equipmentIdValue: number) {
     ])
     components.value = componentList
     rows.value = records.map((record) => ({ ...record }))
+    void refreshDualScoring()
   } catch (error) {
     notifyError(error)
     rows.value = []
@@ -144,6 +259,7 @@ async function refresh() {
   rows.value = []
   components.value = []
   dirty.clear()
+  dualScoreHint.value = ''
   await loadEquipments()
   const first = equipmentList.value[0]
   if (first) {
@@ -178,13 +294,22 @@ watch(
 )
 
 onMounted(() => {
+  void loadCriteria()
   void refresh()
   if (import.meta.env.DEV) {
     // 供自动化验收读取页面状态，生产构建不包含
     ;(window as any).__fmea = {
       getRows: () => rows.value,
       getDirtyCount: () => dirtyCount.value,
-      getComponents: () => components.value
+      getComponents: () => components.value,
+      getScorePanel: () => ({
+        visible: scorePanelVisible.value,
+        kind: scoreKind.value,
+        field: scoreField.value,
+        currentScore: currentScore.value,
+        history: scoreHistory.value,
+        dualScoreHint: dualScoreHint.value
+      })
     }
   }
 })
@@ -319,6 +444,31 @@ function validateRows(targets: Row[]): WideCellError[] {
         errors.push({ rowId: row.id, field: required.field, msg: `${required.label}不能为空` })
       }
     }
+    // M2-06：打分必须有依据（≥20 字，含文件编号与日期），O 必须选取证来源
+    const scored = !isEmpty(row.s) || !isEmpty(row.o) || !isEmpty(row.d)
+    if (scored) {
+      const basis = typeof row.scoreBasis === 'string' ? row.scoreBasis.trim() : ''
+      if (basis.length === 0) {
+        errors.push({
+          rowId: row.id,
+          field: 'scoreBasis',
+          msg: '填写 S/O/D 必须填写“评分及数据依据”，并写明依据文件编号与日期'
+        })
+      } else if (basis.length < 20) {
+        errors.push({
+          rowId: row.id,
+          field: 'scoreBasis',
+          msg: `“评分及数据依据”不少于 20 字（当前 ${basis.length} 字），请写明依据文件编号与日期`
+        })
+      }
+      if (!isEmpty(row.o) && isEmpty(row.oEvidence)) {
+        errors.push({
+          rowId: row.id,
+          field: 'oEvidence',
+          msg: '填写 O 分时必须选择取证来源'
+        })
+      }
+    }
   }
   return errors
 }
@@ -334,7 +484,9 @@ async function saveAll() {
   if (localErrors.length > 0) {
     tableRef.value?.setErrors(localErrors)
     const rowCount = new Set(localErrors.map((item) => item.rowId)).size
-    ElMessage.error(`${rowCount} 行有必填项未填（共 ${localErrors.length} 处），已在单元格标红`)
+    ElMessage.error(
+      `${rowCount} 行有必填项未填（共 ${localErrors.length} 处），已在单元格标红：${localErrors[0].msg}`
+    )
     return
   }
 
@@ -350,7 +502,13 @@ async function saveAll() {
           : await updateRecord(Number(row.id), toPayload(row, false))
         const index = rows.value.findIndex((item) => item === row)
         if (index >= 0) {
-          rows.value.splice(index, 1, { ...saved } as Row)
+          const savedRow = { ...saved } as Row
+          rows.value.splice(index, 1, savedRow)
+          // 侧栏正打开该行时同步刷新评分记录
+          if (scoreRow.value && !isNew(scoreRow.value) && Number(scoreRow.value.id) === Number(row.id)) {
+            scoreRow.value = savedRow
+            void loadScoreHistory(savedRow)
+          }
         }
         dirty.delete(row.id)
         succeeded += 1
@@ -379,6 +537,9 @@ async function saveAll() {
 
   if (backendErrors.length > 0) {
     tableRef.value?.setErrors(backendErrors)
+  }
+  if (succeeded > 0) {
+    void refreshDualScoring()
   }
   if (failures.length === 0) {
     ElMessage.success(`已保存 ${succeeded} 行，RPN / 风险等级 / 需 RCM / 优先级已按后端结果刷新`)
@@ -432,6 +593,16 @@ function batchToRcm() {
       </div>
     </div>
 
+    <el-alert
+      v-if="dualScoreHint"
+      class="fmea__alert"
+      type="warning"
+      :title="dualScoreHint"
+      show-icon
+      closable
+      @close="dualScoreHint = ''"
+    />
+
     <div class="fmea__table" v-loading="loading">
       <WideTable
         ref="tableRef"
@@ -443,6 +614,7 @@ function batchToRcm() {
         :action-width="110"
         action-title="操作"
         empty-text="该设备暂无 FMEA 记录：点“新增行”开始录入，或先从设备/部件台账建立基础数据"
+        @cell-click="onTableCellClick"
         @cell-change="onCellChange"
         @paste="onPaste"
       >
@@ -452,6 +624,18 @@ function batchToRcm() {
         </template>
       </WideTable>
     </div>
+
+    <ScorePanel
+      v-model:visible="scorePanelVisible"
+      v-model:kind="scoreKind"
+      :current-score="currentScore"
+      :criteria="criteria"
+      :version="criteriaVersion"
+      :history="scoreHistory"
+      :history-loading="scoreHistoryLoading"
+      :row-label="scoreRowLabel"
+      @pick="pickScore"
+    />
   </div>
 </template>
 
@@ -497,6 +681,10 @@ function batchToRcm() {
 
 .fmea__disabled-wrap {
   display: inline-flex;
+}
+
+.fmea__alert {
+  flex: none;
 }
 
 .fmea__table {

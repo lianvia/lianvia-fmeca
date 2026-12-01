@@ -2,12 +2,14 @@ package com.fmeca.admin.fm;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fmeca.biz.analysis.fm.entity.FmRecord;
+import com.fmeca.biz.analysis.fm.entity.FmScore;
 import com.fmeca.biz.analysis.fm.service.FmRecordService;
 import com.fmeca.common.api.Result;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 功能与 FMEA（M2-01）：模型与基础 CRUD。
@@ -40,6 +42,18 @@ public class FmRecordController {
     @GetMapping("/{id}")
     public Result<FmRecord> get(@PathVariable Long id) {
         return Result.ok(fmRecordService.get(id));
+    }
+
+    /** 评分记录（M2-06）：评分人、打分时间、依据、判据版本 */
+    @GetMapping("/{id}/scores")
+    public Result<List<FmScore>> scores(@PathVariable Long id) {
+        return Result.ok(fmRecordService.scores(id));
+    }
+
+    /** 某设备下每条 FMEA 的评分记录数，用于"建议第二人独立打分"提示 */
+    @GetMapping("/by-equipment/{equipmentId}/score-counts")
+    public Result<Map<Long, Integer>> scoreCounts(@PathVariable Long equipmentId) {
+        return Result.ok(fmRecordService.scoreCounts(equipmentId));
     }
 
     @PostMapping

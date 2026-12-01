@@ -3,19 +3,23 @@ package com.fmeca.biz.analysis.fm.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fmeca.biz.analysis.fm.entity.FmRecord;
+import com.fmeca.biz.analysis.fm.entity.FmScore;
 import com.fmeca.biz.analysis.fm.mapper.FmRecordMapper;
+import com.fmeca.biz.analysis.fm.mapper.FmScoreMapper;
 import com.fmeca.biz.analysis.fm.risk.RiskCalculator;
 import com.fmeca.biz.analysis.fm.risk.RiskResult;
 import com.fmeca.biz.analysis.fm.risk.RiskThresholdProvider;
 import com.fmeca.biz.analysis.fm.validator.FmeaValidationContext;
 import com.fmeca.biz.analysis.md.entity.Equipment;
 import com.fmeca.biz.analysis.md.mapper.EquipmentMapper;
+import com.fmeca.biz.analysis.sod.service.SodService;
 import com.fmeca.common.exception.BizException;
 import com.fmeca.framework.audit.Audit;
 import com.fmeca.framework.audit.AuditContext;
 import com.fmeca.framework.param.ParamFacade;
 import com.fmeca.framework.seq.NoGenerator;
 import com.fmeca.framework.seq.SeqKey;
+import com.fmeca.framework.sys.facade.UserFacade;
 import com.fmeca.framework.validation.ValidationException;
 import com.fmeca.framework.validation.ValidationResult;
 import com.fmeca.framework.validation.ValidatorGroup;
@@ -25,7 +29,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * 功能与 FMEA（M2-01）——模型与基础 CRUD，不含业务规则。
@@ -41,11 +49,14 @@ import java.util.List;
 public class FmRecordService {
 
     private final FmRecordMapper fmRecordMapper;
+    private final FmScoreMapper fmScoreMapper;
     private final NoGenerator noGenerator;
     private final RiskThresholdProvider riskThresholdProvider;
     private final ValidatorRegistry validatorRegistry;
     private final EquipmentMapper equipmentMapper;
     private final ParamFacade paramFacade;
+    private final SodService sodService;
+    private final UserFacade userFacade;
 
     /** 分页：按设备 / 部件 / 状态 / 关键字筛选 */
     public Page<FmRecord> page(long current, long size, Long equipmentId, Long componentId,
@@ -95,6 +106,7 @@ public class FmRecordService {
         fm.setEquipmentId(input.getEquipmentId());
         fm.setComponentId(input.getComponentId());
         applyEditable(input, fm);
+        applyCriteriaVersion(fm);
         validateSave(fm);
         applyRisk(fm);
         fm.setStatus("DRAFT");
@@ -104,7 +116,10 @@ public class FmRecordService {
         fmRecordMapper.insert(fm);
         AuditContext.bizNo(fm.getFmNo());
         // 读回生成列 rpn
-        return fmRecordMapper.selectById(fm.getId());
+        FmRecord saved = fmRecordMapper.selectById(fm.getId());
+        // 创建时即打了分：落一条评分记录（首轮）
+        recordScore(saved);
+        return saved;
     }
 
     @Audit(bizType = "FM", action = "UPDATE", bizIdParam = "id")
@@ -119,13 +134,53 @@ public class FmRecordService {
                 || (input.getComponentId() != null && !input.getComponentId().equals(old.getComponentId()))) {
             throw new BizException("FM_REF_IMMUTABLE", "设备/部件不允许改挂，请新建记录");
         }
+        Integer oldS = old.getS();
+        Integer oldO = old.getO();
+        Integer oldD = old.getD();
         AuditContext.snapshotBefore(old);
         AuditContext.bizNo(old.getFmNo());
         applyEditable(input, old);
+        applyCriteriaVersion(old);
         validateSave(old);
         applyRisk(old);
         fmRecordMapper.updateById(old);
-        return fmRecordMapper.selectById(id);
+        FmRecord saved = fmRecordMapper.selectById(id);
+        // 只有 S/O/D 实际变化才算一次"打分"，避免改其他字段就凭空多出评分记录
+        boolean scoreChanged = !Objects.equals(oldS, saved.getS())
+                || !Objects.equals(oldO, saved.getO())
+                || !Objects.equals(oldD, saved.getD());
+        if (scoreChanged) {
+            recordScore(saved);
+        }
+        return saved;
+    }
+
+    /** 某条 FMEA 的评分记录（首次 + 复评，按打分时间升序） */
+    public List<FmScore> scores(Long fmId) {
+        get(fmId);
+        return fmScoreMapper.selectList(new LambdaQueryWrapper<FmScore>()
+                .eq(FmScore::getFmId, fmId)
+                .orderByAsc(FmScore::getScoredAt)
+                .orderByAsc(FmScore::getId));
+    }
+
+    /**
+     * 某设备下每条 FMEA 的评分记录数（M2-06 双人打分提示用）。
+     * 一次查询取回，避免列表页逐行调用。
+     */
+    public Map<Long, Integer> scoreCounts(Long equipmentId) {
+        List<FmRecord> records = listByEquipment(equipmentId);
+        if (records.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> fmIds = records.stream().map(FmRecord::getId).toList();
+        List<FmScore> scores = fmScoreMapper.selectList(new LambdaQueryWrapper<FmScore>()
+                .in(FmScore::getFmId, fmIds));
+        Map<Long, Integer> counts = new HashMap<>();
+        for (FmScore score : scores) {
+            counts.merge(score.getFmId(), 1, Integer::sum);
+        }
+        return counts;
     }
 
     @Audit(bizType = "FM", action = "DELETE", bizIdParam = "id")
@@ -167,6 +222,42 @@ public class FmRecordService {
         target.setMeasureVerifiedDate(in.getMeasureVerifiedDate());
         target.setConclusion(in.getConclusion());
         target.setCriteriaVersion(in.getCriteriaVersion());
+    }
+
+    /**
+     * 判据版本以服务端当前启用版本为准（M2-06）：前端传值一律忽略。
+     * 分值为空时清空，避免残留历史判据版本。
+     */
+    private void applyCriteriaVersion(FmRecord fm) {
+        if (fm.getS() != null && fm.getO() != null && fm.getD() != null) {
+            fm.setCriteriaVersion(sodService.activeVersion().getVersion());
+        } else {
+            fm.setCriteriaVersion(null);
+        }
+    }
+
+    /**
+     * 写一条评分记录（M2-06）：评分人、打分时间、依据与判据版本。
+     * 单人时每人一条；复评轮次由 M2-07 扩展。
+     */
+    private void recordScore(FmRecord fm) {
+        if (fm.getS() == null || fm.getO() == null || fm.getD() == null) {
+            return;
+        }
+        FmScore score = new FmScore();
+        score.setFmId(fm.getId());
+        score.setScoreRound(1);
+        Long userId = userFacade.currentUserId();
+        score.setScorerId(userId == null ? 0L : userId);
+        score.setS(fm.getS());
+        score.setO(fm.getO());
+        score.setD(fm.getD());
+        score.setBasis(fm.getScoreBasis());
+        score.setCriteriaVersion(fm.getCriteriaVersion());
+        score.setScoredAt(LocalDateTime.now());
+        score.setRev(0);
+        score.setDeleted(0);
+        fmScoreMapper.insert(score);
     }
 
     /**

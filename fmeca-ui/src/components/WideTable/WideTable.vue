@@ -42,6 +42,7 @@ const emit = defineEmits<{
   (e: 'update:data', data: Record<string, any>[]): void
   (e: 'cell-change', payload: WideCellChange): void
   (e: 'paste', payload: WidePastePayload): void
+  (e: 'cell-click', payload: { row: Record<string, any>; field: string }): void
 }>()
 
 const tableRef = ref<any>(null)
@@ -131,8 +132,9 @@ function onEditClosed({ row, column }: any) {
 /** 记住起始单元格；若未进入编辑态（如点到只读列），把焦点移到容器以接收粘贴 */
 const activeCell = ref<{ rowIndex: number; field: string } | null>(null)
 
-function onCellClick({ rowIndex, column }: any) {
+function onCellClick({ row, rowIndex, column }: any) {
   activeCell.value = { rowIndex, field: column.field }
+  emit('cell-click', { row, field: column.field })
   window.setTimeout(() => {
     const active = document.activeElement as HTMLElement | null
     if (!active || !wrapperRef.value?.contains(active) || active.tagName !== 'INPUT') {
@@ -284,6 +286,7 @@ function resetColumnConfig() {
 defineExpose({
   setErrors: (errors: WideCellError[]) => setErrors(errors),
   clearErrors,
+  closeEdit,
   resetColumnConfig,
   getColumnStates: () => states.value.map((s) => ({ ...s }))
 })

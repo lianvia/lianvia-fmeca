@@ -67,3 +67,28 @@ export function updateRecord(id: number, body: FmPayload): Promise<FmRecord> {
 export function deleteRecord(id: number): Promise<void> {
   return http.del<void>(`/fm/records/${id}`)
 }
+
+/** 评分记录（M2-06）：每次打分一条，含评分人、依据与判据版本 */
+export interface FmScore {
+  id: number
+  fmId: number
+  /** 1 首次 / 2 复评 */
+  scoreRound: number
+  scorerId: number
+  s: number
+  o: number
+  d: number
+  basis: string
+  criteriaVersion: string
+  discussion?: string
+  scoredAt: string
+}
+
+export function listScores(fmId: number): Promise<FmScore[]> {
+  return http.get<FmScore[]>(`/fm/records/${fmId}/scores`)
+}
+
+/** 某设备下每条 FMEA 的评分记录数（fmId → 条数），双人打分提示用 */
+export function scoreCounts(equipmentId: number): Promise<Record<string, number>> {
+  return http.get<Record<string, number>>(`/fm/records/by-equipment/${equipmentId}/score-counts`)
+}
