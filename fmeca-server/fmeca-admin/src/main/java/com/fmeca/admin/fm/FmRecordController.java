@@ -66,6 +66,31 @@ public class FmRecordController {
         return Result.ok(fmRecordService.update(id, body));
     }
 
+    /** 提交审批（M2-08）：DRAFT/RETURNED → PENDING */
+    @PostMapping("/{id}/submit")
+    public Result<FmRecord> submit(@PathVariable Long id) {
+        return Result.ok(fmRecordService.submit(id));
+    }
+
+    /** 批准：PENDING → APPROVED，编制人不能批准自己编制的记录 */
+    @PostMapping("/{id}/approve")
+    public Result<FmRecord> approve(@PathVariable Long id) {
+        return Result.ok(fmRecordService.approve(id));
+    }
+
+    /** 退回：PENDING → RETURNED，body {"reason":"..."} */
+    @PostMapping("/{id}/reject")
+    public Result<FmRecord> reject(@PathVariable Long id,
+                                   @RequestBody(required = false) Map<String, String> body) {
+        return Result.ok(fmRecordService.reject(id, body == null ? null : body.get("reason")));
+    }
+
+    /** 修订：APPROVED → DRAFT（rev+1） */
+    @PostMapping("/{id}/revise")
+    public Result<FmRecord> revise(@PathVariable Long id) {
+        return Result.ok(fmRecordService.revise(id));
+    }
+
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         fmRecordService.delete(id);

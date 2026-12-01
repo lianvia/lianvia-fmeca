@@ -4,6 +4,7 @@ import com.fmeca.framework.validation.ValidationException;
 import com.fmeca.framework.validation.Violation;
 import com.fmeca.common.api.Result;
 import com.fmeca.common.exception.BizException;
+import com.fmeca.common.exception.IllegalTransitionException;
 import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.exception.NotPermissionException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,6 +40,14 @@ public class GlobalExceptionHandler {
     public Result<Void> handleBiz(BizException e) {
         log.warn("业务异常: code={}, msg={}", e.getCode(), e.getMessage());
         return Result.error(e.getCode(), e.getMessage());
+    }
+
+    /** 非法状态流转（M2-08）：前置状态不允许该动作，按 400 返回 */
+    @ExceptionHandler(IllegalTransitionException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<Void> handleIllegalTransition(IllegalTransitionException e) {
+        log.warn("非法状态流转: {}", e.getMessage());
+        return Result.error("ILLEGAL_TRANSITION", e.getMessage());
     }
 
     /** 业务校验未通过：返回全部违规项（前端逐条标红），HTTP 仍为 200 */

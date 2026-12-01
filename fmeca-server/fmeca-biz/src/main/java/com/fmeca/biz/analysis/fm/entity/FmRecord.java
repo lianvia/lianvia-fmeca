@@ -145,6 +145,13 @@ public class FmRecord {
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String criteriaVersion;
 
+    /** 待复核：已批准记录再修改置 1，审批通过清零（M3 影响分析用） */
+    private Integer reviewRequired;
+
+    /** 退回理由（PENDING→RETURNED 时填写） */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String returnReason;
+
     /** DRAFT/PENDING/APPROVED/RETURNED/DISABLED */
     private String status;
 

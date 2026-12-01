@@ -13,6 +13,9 @@ import com.fmeca.biz.analysis.fm.validator.FmeaValidationContext;
 import com.fmeca.biz.analysis.md.entity.Equipment;
 import com.fmeca.biz.analysis.md.mapper.EquipmentMapper;
 import com.fmeca.biz.analysis.sod.service.SodService;
+import com.fmeca.biz.support.doc.DocEvent;
+import com.fmeca.biz.support.doc.DocStateMachine;
+import com.fmeca.biz.support.doc.DocStatus;
 import com.fmeca.common.exception.BizException;
 import com.fmeca.framework.audit.Audit;
 import com.fmeca.framework.audit.AuditContext;
@@ -24,6 +27,7 @@ import com.fmeca.framework.validation.ValidationException;
 import com.fmeca.framework.validation.ValidationResult;
 import com.fmeca.framework.validation.ValidatorGroup;
 import com.fmeca.framework.validation.ValidatorRegistry;
+import com.fmeca.framework.validation.Violation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +36,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -144,13 +149,26 @@ public class FmRecordService {
         Integer oldRetestS = old.getRetestS();
         Integer oldRetestO = old.getRetestO();
         Integer oldRetestD = old.getRetestD();
+        // 编辑前状态与业务字段快照：用于"退回后自动转草稿"和"已批准记录待复核"标记
+        String oldStatus = old.getStatus();
+        FmRecord beforeEdit = new FmRecord();
+        applyEditable(old, beforeEdit);
         AuditContext.snapshotBefore(old);
         AuditContext.bizNo(old.getFmNo());
         applyEditable(input, old);
         applyCriteriaVersion(old);
         applyReduceRate(old);
+        boolean businessChanged = businessChanged(beforeEdit, old);
         validateSave(old);
         applyRisk(old);
+        if (DocStatus.RETURNED.name().equals(oldStatus)) {
+            // 退回件被编辑即进入草稿（RETURNED + EDIT → DRAFT），下一步可重新提交
+            old.setStatus(DocStateMachine.next(DocStatus.RETURNED, DocEvent.EDIT).name());
+        }
+        if (DocStatus.APPROVED.name().equals(oldStatus) && businessChanged) {
+            // 已批准记录被修改：保留已批准状态，同时打"待复核"标记（M3 影响分析用）
+            old.setReviewRequired(1);
+        }
         fmRecordMapper.updateById(old);
         FmRecord saved = fmRecordMapper.selectById(id);
         // 只有 S/O/D 实际变化才算一次"打分"，避免改其他字段就凭空多出评分记录
@@ -205,6 +223,72 @@ public class FmRecordService {
         AuditContext.snapshotBefore(old);
         AuditContext.bizNo(old.getFmNo());
         fmRecordMapper.deleteById(id);
+    }
+
+    // ---------------------------- 状态机动作（M2-08） ----------------------------
+
+    /** 提交审批：DRAFT/RETURNED → PENDING；提交前跑 SAVE + SUBMIT 两阶段校验 */
+    @Audit(bizType = "FM", action = "SUBMIT", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public FmRecord submit(Long id) {
+        FmRecord fm = get(id);
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(fm.getStatus()), DocEvent.SUBMIT);
+        validateSubmit(fm);
+        AuditContext.snapshotBefore(fm);
+        AuditContext.bizNo(fm.getFmNo());
+        fm.setStatus(target.name());
+        fmRecordMapper.updateById(fm);
+        return fmRecordMapper.selectById(id);
+    }
+
+    /** 批准：仅 PENDING；编制人不能批准自己编制的记录（同一人切换角色也拦截） */
+    @Audit(bizType = "FM", action = "APPROVE", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public FmRecord approve(Long id) {
+        FmRecord fm = get(id);
+        // 先判流转是否合法，再判人员：草稿直接批准应返回非法流转（400）而不是越权提示
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(fm.getStatus()), DocEvent.APPROVE);
+        Long currentUserId = userFacade.currentUserId();
+        if (currentUserId != null && currentUserId.equals(fm.getCreatedBy())) {
+            throw new BizException("APPROVER_SAME_AS_AUTHOR", "编制人不能批准自己编制的记录");
+        }
+        AuditContext.snapshotBefore(fm);
+        AuditContext.bizNo(fm.getFmNo());
+        fm.setStatus(target.name());
+        fm.setReviewRequired(0);
+        fmRecordMapper.updateById(fm);
+        return fmRecordMapper.selectById(id);
+    }
+
+    /** 退回：仅 PENDING；理由必填并落库 */
+    @Audit(bizType = "FM", action = "REJECT", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public FmRecord reject(Long id, String reason) {
+        FmRecord fm = get(id);
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(fm.getStatus()), DocEvent.REJECT);
+        if (reason == null || reason.isBlank()) {
+            throw new BizException("REJECT_REASON_REQUIRED", "退回必须填写理由");
+        }
+        AuditContext.snapshotBefore(fm);
+        AuditContext.bizNo(fm.getFmNo());
+        fm.setStatus(target.name());
+        fm.setReturnReason(reason.trim());
+        fmRecordMapper.updateById(fm);
+        return fmRecordMapper.selectById(id);
+    }
+
+    /** 修订：APPROVED → DRAFT，打"待复核"标记；rev 由乐观锁自动递增 */
+    @Audit(bizType = "FM", action = "REVISE", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public FmRecord revise(Long id) {
+        FmRecord fm = get(id);
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(fm.getStatus()), DocEvent.REVISE);
+        AuditContext.snapshotBefore(fm);
+        AuditContext.bizNo(fm.getFmNo());
+        fm.setStatus(target.name());
+        fm.setReviewRequired(1);
+        fmRecordMapper.updateById(fm);
+        return fmRecordMapper.selectById(id);
     }
 
     // ------------------------------------------------------------------
@@ -309,15 +393,62 @@ public class FmRecordService {
      * BLOCK 项收集后整体抛出（前端能看到全部问题），AUTO_FIX 项已在实体上就地修正。
      */
     private void validateSave(FmRecord fm) {
-        Equipment eq = equipmentMapper.selectById(fm.getEquipmentId());
-        FmeaValidationContext ctx = new FmeaValidationContext(
-                eq == null ? null : eq.getCommissionDate(),
-                paramFacade.intValue("new_equipment.months"),
-                LocalDate.now());
-        ValidationResult result = validatorRegistry.validate(ValidatorGroup.SAVE, fm, ctx);
+        ValidationResult result = validatorRegistry.validate(ValidatorGroup.SAVE, fm, contextFor(fm));
         if (result.blocked()) {
             throw new ValidationException(result.violations());
         }
+    }
+
+    /**
+     * 提交阶段校验（M2-08）：SUBMIT = SAVE + 提交专用项（03 文档 5.5）。
+     * 两阶段违规项合并后一次性返回，避免用户改完保存项又被提交项拦下。
+     */
+    private void validateSubmit(FmRecord fm) {
+        FmeaValidationContext ctx = contextFor(fm);
+        List<Violation> violations = new ArrayList<>();
+        violations.addAll(validatorRegistry.validate(ValidatorGroup.SAVE, fm, ctx).violations());
+        violations.addAll(validatorRegistry.validate(ValidatorGroup.SUBMIT, fm, ctx).violations());
+        ValidationResult result = new ValidationResult(violations);
+        if (result.blocked()) {
+            throw new ValidationException(result.violations());
+        }
+    }
+
+    private FmeaValidationContext contextFor(FmRecord fm) {
+        Equipment eq = equipmentMapper.selectById(fm.getEquipmentId());
+        return new FmeaValidationContext(
+                eq == null ? null : eq.getCommissionDate(),
+                paramFacade.intValue("new_equipment.months"),
+                LocalDate.now());
+    }
+
+    /** 业务字段是否发生变化（用于 APPROVED 记录的"待复核"标记） */
+    private boolean businessChanged(FmRecord a, FmRecord b) {
+        return !Objects.equals(a.getFunctionDesc(), b.getFunctionDesc())
+                || !Objects.equals(a.getPerfStd(), b.getPerfStd())
+                || !Objects.equals(a.getFunctionFailure(), b.getFunctionFailure())
+                || !Objects.equals(a.getFailureMode(), b.getFailureMode())
+                || !Objects.equals(a.getFailureCause(), b.getFailureCause())
+                || !Objects.equals(a.getLocalEffect(), b.getLocalEffect())
+                || !Objects.equals(a.getFinalEffect(), b.getFinalEffect())
+                || !Objects.equals(a.getSevereConsequence(), b.getSevereConsequence())
+                || !Objects.equals(a.getPrevention(), b.getPrevention())
+                || !Objects.equals(a.getDetection(), b.getDetection())
+                || !Objects.equals(a.getS(), b.getS())
+                || !Objects.equals(a.getO(), b.getO())
+                || !Objects.equals(a.getD(), b.getD())
+                || !Objects.equals(a.getScoreBasis(), b.getScoreBasis())
+                || !Objects.equals(a.getOEvidence(), b.getOEvidence())
+                || !Objects.equals(a.getMeasure(), b.getMeasure())
+                || !Objects.equals(a.getMeasureTarget(), b.getMeasureTarget())
+                || !Objects.equals(a.getTargetScore(), b.getTargetScore())
+                || !Objects.equals(a.getDeptId(), b.getDeptId())
+                || !Objects.equals(a.getPlanDate(), b.getPlanDate())
+                || !Objects.equals(a.getRetestS(), b.getRetestS())
+                || !Objects.equals(a.getRetestO(), b.getRetestO())
+                || !Objects.equals(a.getRetestD(), b.getRetestD())
+                || !Objects.equals(a.getMeasureVerifiedDate(), b.getMeasureVerifiedDate())
+                || !Objects.equals(a.getConclusion(), b.getConclusion());
     }
 
     /**
