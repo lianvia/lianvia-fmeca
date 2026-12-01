@@ -46,6 +46,40 @@ export interface FmRecord {
   criteriaVersion: string | null
   status: string
   rev: number
+  reviewRequired?: number
+  returnReason?: string | null
+}
+
+/** 列表筛选参数（M2-09） */
+export interface FmListParams {
+  equipmentId?: number | null
+  componentId?: number | null
+  riskLevel?: string
+  needRcm?: string
+  status?: string
+  keyword?: string
+}
+
+function queryString(params: FmListParams): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') {
+      continue
+    }
+    search.append(key, String(value))
+  }
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
+/** 列表（不分页）：按"高严重度优先"排序，前端按设备分组折叠 */
+export function listRecords(params: FmListParams): Promise<FmRecord[]> {
+  return http.get<FmRecord[]>(`/fm/records/list${queryString(params)}`)
+}
+
+/** 导出当前筛选结果为 Excel */
+export function exportRecords(params: FmListParams): Promise<Blob> {
+  return http.download(`/fm/records/export${queryString(params)}`)
 }
 
 /** 写接口只收业务字段；计算列与编号由后端维护 */

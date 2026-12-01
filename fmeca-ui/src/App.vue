@@ -86,6 +86,8 @@ watch(
       <span class="app-shell__crumb">{{ route.meta.title }}</span>
       <div class="app-shell__right">
         <template v-if="logged">
+          <router-link class="app-shell__nav" to="/analysis/fmea">FMEA录入</router-link>
+          <router-link class="app-shell__nav" to="/analysis/fmea/list">FMEA列表</router-link>
           <el-select
             :model-value="session.factoryId ?? undefined"
             class="app-shell__factory"
@@ -145,6 +147,17 @@ watch(
   align-items: center;
   gap: 12px;
   margin-left: auto;
+}
+
+.app-shell__nav {
+  font-size: 13px;
+  color: #d6dde7;
+  text-decoration: none;
+}
+
+.app-shell__nav.router-link-active {
+  color: #fff;
+  font-weight: 600;
 }
 
 .app-shell__factory {

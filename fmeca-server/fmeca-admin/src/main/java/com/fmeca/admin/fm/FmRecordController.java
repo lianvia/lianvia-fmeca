@@ -3,9 +3,13 @@ package com.fmeca.admin.fm;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fmeca.biz.analysis.fm.entity.FmRecord;
 import com.fmeca.biz.analysis.fm.entity.FmScore;
+import com.fmeca.biz.analysis.fm.service.FmRecordExportService;
 import com.fmeca.biz.analysis.fm.service.FmRecordService;
 import com.fmeca.common.api.Result;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,15 +26,46 @@ import java.util.Map;
 public class FmRecordController {
 
     private final FmRecordService fmRecordService;
+    private final FmRecordExportService fmRecordExportService;
 
     @GetMapping("/page")
     public Result<Page<FmRecord>> page(@RequestParam(defaultValue = "1") long current,
                                        @RequestParam(defaultValue = "20") long size,
                                        @RequestParam(required = false) Long equipmentId,
                                        @RequestParam(required = false) Long componentId,
+                                       @RequestParam(required = false) String riskLevel,
+                                       @RequestParam(required = false) String needRcm,
                                        @RequestParam(required = false) String status,
                                        @RequestParam(required = false) String keyword) {
-        return Result.ok(fmRecordService.page(current, size, equipmentId, componentId, status, keyword));
+        return Result.ok(fmRecordService.page(current, size, equipmentId, componentId,
+                riskLevel, needRcm, status, keyword));
+    }
+
+    /** 列表（不分页，M2-09）：按默认"高严重度优先"排序，前端按设备分组折叠 */
+    @GetMapping("/list")
+    public Result<List<FmRecord>> list(@RequestParam(required = false) Long equipmentId,
+                                       @RequestParam(required = false) Long componentId,
+                                       @RequestParam(required = false) String riskLevel,
+                                       @RequestParam(required = false) String needRcm,
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String keyword) {
+        return Result.ok(fmRecordService.list(equipmentId, componentId, riskLevel, needRcm, status, keyword));
+    }
+
+    /** 导出当前筛选结果为 Excel（M2-09） */
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(@RequestParam(required = false) Long equipmentId,
+                                         @RequestParam(required = false) Long componentId,
+                                         @RequestParam(required = false) String riskLevel,
+                                         @RequestParam(required = false) String needRcm,
+                                         @RequestParam(required = false) String status,
+                                         @RequestParam(required = false) String keyword) {
+        byte[] bytes = fmRecordExportService.export(equipmentId, componentId, riskLevel, needRcm, status, keyword);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"fmea-export.xlsx\"")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(bytes);
     }
 
     /** 某设备全部 FMEA（宽表页按设备加载） */

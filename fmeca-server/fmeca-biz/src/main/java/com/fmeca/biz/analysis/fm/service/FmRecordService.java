@@ -65,9 +65,27 @@ public class FmRecordService {
     private final SodService sodService;
     private final UserFacade userFacade;
 
-    /** 分页：按设备 / 部件 / 状态 / 关键字筛选 */
+    /** 分页：设备 / 部件 / 风险等级 / 是否需 RCM / 状态 / 关键字（M2-09） */
     public Page<FmRecord> page(long current, long size, Long equipmentId, Long componentId,
-                               String status, String keyword) {
+                               String riskLevel, String needRcm, String status, String keyword) {
+        return fmRecordMapper.selectPage(new Page<>(current, size),
+                filterQuery(equipmentId, componentId, riskLevel, needRcm, status, keyword));
+    }
+
+    /** 列表（不分页）：供 M2-09 分组列表与导出复用同一套筛选与排序 */
+    public List<FmRecord> list(Long equipmentId, Long componentId,
+                               String riskLevel, String needRcm, String status, String keyword) {
+        return fmRecordMapper.selectList(
+                filterQuery(equipmentId, componentId, riskLevel, needRcm, status, keyword));
+    }
+
+    /**
+     * 统一筛选与排序：默认"高严重度优先"，再按 RPN 降序，最后按编号。
+     * 高严重度记录不会被低 RPN 平均掉（01 §7.2 / U3）。
+     */
+    private LambdaQueryWrapper<FmRecord> filterQuery(Long equipmentId, Long componentId,
+                                                     String riskLevel, String needRcm,
+                                                     String status, String keyword) {
         LambdaQueryWrapper<FmRecord> qw = new LambdaQueryWrapper<>();
         if (equipmentId != null) {
             qw.eq(FmRecord::getEquipmentId, equipmentId);
@@ -75,15 +93,25 @@ public class FmRecordService {
         if (componentId != null) {
             qw.eq(FmRecord::getComponentId, componentId);
         }
+        if (riskLevel != null && !riskLevel.isBlank()) {
+            qw.eq(FmRecord::getRiskLevel, riskLevel.trim().toUpperCase());
+        }
+        if (needRcm != null && !needRcm.isBlank()) {
+            qw.eq(FmRecord::getNeedRcm, needRcm.trim().toUpperCase());
+        }
         if (status != null && !status.isBlank()) {
             qw.eq(FmRecord::getStatus, status.trim().toUpperCase());
         }
         if (keyword != null && !keyword.isBlank()) {
             String k = keyword.trim();
-            qw.and(w -> w.like(FmRecord::getFmNo, k).or().like(FmRecord::getFailureMode, k));
+            qw.and(w -> w.like(FmRecord::getFmNo, k)
+                    .or().like(FmRecord::getFailureMode, k)
+                    .or().like(FmRecord::getFailureCause, k));
         }
-        qw.orderByAsc(FmRecord::getFmNo);
-        return fmRecordMapper.selectPage(new Page<>(current, size), qw);
+        qw.orderByDesc(FmRecord::getHighSeverity)
+                .orderByDesc(FmRecord::getRpn)
+                .orderByAsc(FmRecord::getFmNo);
+        return qw;
     }
 
     /** 某设备下的全部 FMEA（宽表页按设备加载） */

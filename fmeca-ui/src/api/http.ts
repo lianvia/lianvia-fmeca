@@ -159,5 +159,40 @@ export const http = {
   get: <T>(url: string) => request<T>('GET', url),
   post: <T>(url: string, body?: unknown) => request<T>('POST', url, body),
   put: <T>(url: string, body?: unknown) => request<T>('PUT', url, body),
-  del: <T>(url: string) => request<T>('DELETE', url)
+  del: <T>(url: string) => request<T>('DELETE', url),
+  download: (url: string) => download(url)
+}
+
+/** 文件下载：与业务请求共用 token / 工厂头；失败时尽量解析后端的 JSON 错误体 */
+async function download(url: string): Promise<Blob> {
+  const headers: Record<string, string> = {}
+  const token = getToken()
+  if (token) {
+    headers.Authorization = token
+  }
+  const factoryId = resolveFactoryId()
+  if (factoryId !== null) {
+    headers['X-Factory-Id'] = String(factoryId)
+  }
+  let response: Response
+  try {
+    response = await fetch(url, { method: 'GET', headers })
+  } catch {
+    throw toApiError('无法连接服务，请检查后端是否启动', 'NETWORK_ERROR')
+  }
+  if (!response.ok) {
+    const text = await response.text()
+    let payload: { code?: string; msg?: string; data?: unknown } | null = null
+    try {
+      payload = text ? JSON.parse(text) : null
+    } catch {
+      payload = null
+    }
+    throw toApiError(
+      payload?.msg || `下载失败（HTTP ${response.status}）`,
+      payload?.code || `HTTP_${response.status}`,
+      payload?.data
+    )
+  }
+  return response.blob()
 }

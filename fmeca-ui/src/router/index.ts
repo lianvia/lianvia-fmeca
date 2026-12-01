@@ -18,6 +18,12 @@ const router = createRouter({
       meta: { title: '功能与 FMEA 录入' }
     },
     {
+      path: '/analysis/fmea/list',
+      name: 'FmeaList',
+      component: () => import('@/views/analysis/fmea/FmeaList.vue'),
+      meta: { title: 'FMEA 列表' }
+    },
+    {
       path: '/dev/wide-table',
       name: 'WideTableDemo',
       component: () => import('@/views/dev/WideTableDemo.vue'),
