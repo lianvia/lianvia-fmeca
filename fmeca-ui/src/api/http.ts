@@ -106,6 +106,13 @@ function toApiError(message: string, code: string, data?: unknown): ApiError {
   return error
 }
 
+/** 登录态失效：清 token 并回到登录页（hash 路由），避免业务页停在错误的空态 */
+function redirectToLogin() {
+  if (window.location.hash !== '#/login') {
+    window.location.hash = '#/login'
+  }
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {}
   const token = getToken()
@@ -142,6 +149,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (!response.ok) {
     if (response.status === 401) {
       setToken('')
+      redirectToLogin()
     }
     throw toApiError(
       payload?.msg || `请求失败（HTTP ${response.status}）`,
@@ -181,6 +189,10 @@ async function download(url: string): Promise<Blob> {
     throw toApiError('无法连接服务，请检查后端是否启动', 'NETWORK_ERROR')
   }
   if (!response.ok) {
+    if (response.status === 401) {
+      setToken('')
+      redirectToLogin()
+    }
     const text = await response.text()
     let payload: { code?: string; msg?: string; data?: unknown } | null = null
     try {

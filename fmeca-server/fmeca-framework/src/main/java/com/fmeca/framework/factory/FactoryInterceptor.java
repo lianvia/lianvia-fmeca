@@ -37,6 +37,11 @@ public class FactoryInterceptor implements HandlerInterceptor {
             return true;
         }
         List<Long> allowed = userFactoryMapper.selectFactoryIds(userId);
+        if (allowed.isEmpty()) {
+            // 已登录但没有任何工厂授权：给明确的 403，避免落到业务层后抛 500「系统异常」
+            writeForbidden(response, "当前用户未授权任何工厂，请联系管理员分配");
+            return false;
+        }
         String header = request.getHeader(HEADER);
 
         Long chosen;

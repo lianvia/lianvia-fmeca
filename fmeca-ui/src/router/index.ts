@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { isLoggedIn } from '@/session'
+import { isLoggedIn, session } from '@/session'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -37,7 +37,7 @@ router.beforeEach((to) => {
   if (to.path === '/login' || to.path.startsWith('/dev/')) {
     return true
   }
-  if (!isLoggedIn()) {
+  if (!isLoggedIn() || session.factoryIds.length === 0) {
     return { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
   }
   return true
