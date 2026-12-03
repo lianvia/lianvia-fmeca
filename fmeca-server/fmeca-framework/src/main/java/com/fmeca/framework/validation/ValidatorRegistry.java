@@ -1,5 +1,6 @@
 package com.fmeca.framework.validation;
 
+import org.springframework.core.ResolvableType;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -28,13 +29,29 @@ public class ValidatorRegistry {
     public <T> ValidationResult validate(ValidatorGroup group, T target, ValidatorContext ctx) {
         List<Violation> all = new ArrayList<>();
         for (BizValidator<?> v : validators) {
-            if (v.groups().contains(group)) {
-                List<Violation> found = ((BizValidator<T>) v).validate(target, ctx);
-                if (found != null) {
-                    all.addAll(found);
-                }
+            if (!v.groups().contains(group) || !accepts(v, target)) {
+                continue;
+            }
+            List<Violation> found = ((BizValidator<T>) v).validate(target, ctx);
+            if (found != null) {
+                all.addAll(found);
             }
         }
         return new ValidationResult(all);
+    }
+
+    /**
+     * 目标类型过滤：多业务域共用注册器时，避免 RCM 校验被误投到 FMEA 校验器（反之亦然）。
+     * 解析 {@code BizValidator<T>} 的泛型实参；解析不到（如代理类）则放行，保持向后兼容。
+     */
+    private static boolean accepts(BizValidator<?> validator, Object target) {
+        if (target == null) {
+            return false;
+        }
+        Class<?> handled = ResolvableType.forClass(validator.getClass())
+                .as(BizValidator.class)
+                .getGeneric(0)
+                .resolve();
+        return handled == null || handled.isInstance(target);
     }
 }

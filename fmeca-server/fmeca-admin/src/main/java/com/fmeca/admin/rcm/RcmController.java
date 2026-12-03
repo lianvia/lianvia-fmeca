@@ -2,6 +2,7 @@ package com.fmeca.admin.rcm;
 
 import com.fmeca.biz.analysis.rcm.entity.RcmDecision;
 import com.fmeca.biz.analysis.rcm.entity.RcmStrategy;
+import com.fmeca.biz.analysis.rcm.entity.RcmTraceView;
 import com.fmeca.biz.analysis.rcm.service.RcmDecisionService;
 import com.fmeca.biz.analysis.rcm.service.RcmStrategyService;
 import com.fmeca.common.api.Result;
@@ -38,6 +39,37 @@ public class RcmController {
     public Result<RcmDecision> createFromFm(@PathVariable Long fmId,
                                             @RequestBody(required = false) RcmDecision body) {
         return Result.ok(rcmDecisionService.createFromFm(fmId, body));
+    }
+
+    /** 7 步向导分步保存（step=1~7） */
+    @PutMapping("/decisions/{id}/step/{step}")
+    public Result<RcmDecision> saveStep(@PathVariable Long id, @PathVariable int step,
+                                        @RequestBody RcmDecision body) {
+        return Result.ok(rcmDecisionService.saveStep(id, step, body));
+    }
+
+    /** 提交评审（触发校验器；失败返回 VALIDATION_FAILED + 违规项） */
+    @PostMapping("/decisions/{id}/submit")
+    public Result<RcmDecision> submit(@PathVariable Long id) {
+        return Result.ok(rcmDecisionService.submit(id));
+    }
+
+    /** 批准 */
+    @PostMapping("/decisions/{id}/approve")
+    public Result<RcmDecision> approve(@PathVariable Long id) {
+        return Result.ok(rcmDecisionService.approve(id));
+    }
+
+    /** 退回（理由必填） */
+    @PostMapping("/decisions/{id}/reject")
+    public Result<RcmDecision> reject(@PathVariable Long id, @RequestParam String reason) {
+        return Result.ok(rcmDecisionService.reject(id, reason));
+    }
+
+    /** 反查：来源 FMEA 摘要 + 下游策略/任务计数 */
+    @GetMapping("/decisions/{id}/trace")
+    public Result<RcmTraceView> trace(@PathVariable Long id) {
+        return Result.ok(rcmDecisionService.trace(id));
     }
 
     @GetMapping("/strategies")
