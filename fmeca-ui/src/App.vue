@@ -25,7 +25,8 @@ const NAV = [
   { path: '/analysis/fmea', title: 'FMEA 分析', tip: 'FMEA 分析' },
   { path: '/analysis/rcm', title: 'RCM 决策', tip: 'RCM 决策' },
   { path: '/standard', title: '维护标准', tip: '维护标准' },
-  { path: '/release', title: '发布', tip: '发布（次要）' }
+  { path: '/release', title: '发布', tip: '发布（次要）' },
+  { path: '/data', title: '数据交换', tip: '导入/导出/种子包' }
 ]
 
 const visibleFactories = computed(() =>
@@ -121,6 +122,10 @@ watch(
         <svg v-else-if="item.path === '/standard'" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M4 15.5V3.5A1.5 1.5 0 015.5 2H14v11.5H5.5A1.5 1.5 0 004 15z" />
           <path d="M4 15a1.5 1.5 0 001.5 1.5H14" />
+        </svg>
+        <svg v-else-if="item.path === '/data'" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M3 5.5h9M12 5.5L9.5 3M12 5.5L9.5 8" />
+          <path d="M15 12.5H6M6 12.5L8.5 10M6 12.5L8.5 15" />
         </svg>
         <svg v-else width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M9 2l6 2.2v4.3c0 3.8-2.7 6.5-6 7.5-3.3-1-6-3.7-6-7.5V4.2z" />

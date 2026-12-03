@@ -50,6 +50,12 @@ const router = createRouter({
       meta: { title: '发布' }
     },
     {
+      path: '/data',
+      name: 'DataExchange',
+      component: () => import('@/views/exchange/DataExchange.vue'),
+      meta: { title: '数据交换' }
+    },
+    {
       path: '/settings',
       name: 'SetWip',
       component: () => import('@/views/placeholder/WipPage.vue'),

@@ -159,7 +159,7 @@ public abstract class AbstractSheetImporter<T> {
                 }
             } catch (RuntimeException e) {
                 // 预检通过但写入仍失败（并发冲突/隐藏校验）：记录并继续，数据库异常则整体回滚
-                errors.add(new RowError(rowNo, bizNoColumn(), "写入失败：" + e.getMessage()));
+                errors.add(new RowError(rowNo, bizNoColumn(), "写入失败：" + detail(e)));
                 failed++;
             }
         }
@@ -168,6 +168,16 @@ public abstract class AbstractSheetImporter<T> {
 
     protected String bizNoColumn() {
         return "编号";
+    }
+
+    /** 校验异常展开违规明细，其余取 message（便于导入报告直接定位） */
+    private String detail(RuntimeException e) {
+        if (e instanceof com.fmeca.framework.validation.ValidationException ve) {
+            return ve.getViolations().stream()
+                    .map(v -> v.field() + " " + v.message() + " [" + v.code() + "]")
+                    .collect(java.util.stream.Collectors.joining("; "));
+        }
+        return e.getMessage();
     }
 
     protected abstract ImportRefs refs();
