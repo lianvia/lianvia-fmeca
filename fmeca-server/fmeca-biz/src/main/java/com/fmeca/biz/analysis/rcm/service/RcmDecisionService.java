@@ -1,5 +1,6 @@
 package com.fmeca.biz.analysis.rcm.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fmeca.biz.analysis.fm.entity.FmRecord;
 import com.fmeca.biz.analysis.fm.mapper.FmRecordMapper;
@@ -52,6 +53,7 @@ public class RcmDecisionService {
     private final NoGenerator noGenerator;
     private final ValidatorRegistry validatorRegistry;
     private final UserFacade userFacade;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     /** 按设备/状态查询列表 */
     public List<RcmDecision> list(Long equipmentId, String status) {
@@ -231,6 +233,95 @@ public class RcmDecisionService {
                 rcm.getFailureModeSnapshot(), rcm.getFuncStdSnapshot(),
                 fm == null ? null : fm.getD(),
                 stNos.size(), stNos, taskCount);
+    }
+
+    /**
+     * M3-06 · 内置元件 RCM 决策带出：按模板 JSON 生成一条 DRAFT 决策。
+     * JSON 键名与 RcmDecision 字段一致（7 步默认答案）；解析失败抛业务异常；
+     * 该 FMEA 已有 RCM 时返回 null（幂等，重复套用/重启安全）。
+     * 内置决策是"默认值"不是"结论"，状态一律 DRAFT，现场必须复核。
+     */
+    @Audit(bizType = "RCM", action = "CREATE_FROM_TPL")
+    @Transactional(rollbackFor = Exception.class)
+    public RcmDecision createFromTemplate(FmRecord fm, String decisionJson) {
+        LambdaQueryWrapper<RcmDecision> dup = new LambdaQueryWrapper<RcmDecision>()
+                .eq(RcmDecision::getFmId, fm.getId());
+        if (rcmMapper.selectCount(dup) > 0) {
+            return null;
+        }
+        RcmDecision rcm = new RcmDecision();
+        rcm.setRcmNo(noGenerator.next(SeqKey.RCM, null));
+        rcm.setFmId(fm.getId());
+        rcm.setFmNo(fm.getFmNo());
+        rcm.setEquipmentId(fm.getEquipmentId());
+        rcm.setComponentId(fm.getComponentId());
+        rcm.setFuncStdSnapshot(join(fm.getFunctionDesc(), fm.getPerfStd()));
+        rcm.setFailureModeSnapshot(join(fm.getFailureMode(), fm.getFailureCause()));
+        if (decisionJson != null && !decisionJson.isBlank()) {
+            try {
+                RcmDecision tpl = objectMapper.readValue(decisionJson, RcmDecision.class);
+                rcm.setConsequenceType(nvlOr(tpl.getConsequenceType(), "TBC"));
+                rcm.setSafetyEnvConsequence(nvlOr(tpl.getSafetyEnvConsequence(), "TBC"));
+                rcm.setHiddenFunction(nvlOr(tpl.getHiddenFunction(), "TBC"));
+                rcm.setDetectableSign(nvlOr(tpl.getDetectableSign(), "TBC"));
+                rcm.setPfInterval(nvlOr(tpl.getPfInterval(), ""));
+                rcm.setPfBasis(nvlOr(tpl.getPfBasis(), ""));
+                rcm.setStateTaskApplicable(nvlOr(tpl.getStateTaskApplicable(), "TBC"));
+                rcm.setStateTaskDesc(tpl.getStateTaskDesc());
+                rcm.setRestoreTaskApplicable(nvlOr(tpl.getRestoreTaskApplicable(), "TBC"));
+                rcm.setRestoreTaskDesc(tpl.getRestoreTaskDesc());
+                rcm.setReplaceTaskApplicable(nvlOr(tpl.getReplaceTaskApplicable(), "TBC"));
+                rcm.setReplaceTaskDesc(tpl.getReplaceTaskDesc());
+                rcm.setHiddenTestReq(tpl.getHiddenTestReq());
+                rcm.setNoTaskDisposal(tpl.getNoTaskDisposal());
+                rcm.setFinalStrategy(nvlOr(tpl.getFinalStrategy(), "TO_REVIEW"));
+                rcm.setStrategyBasis(nvlOr(tpl.getStrategyBasis(), ""));
+                rcm.setInitCycle(nvlOr(tpl.getInitCycle(), ""));
+                rcm.setCycleBasis(nvlOr(tpl.getCycleBasis(), ""));
+                rcm.setVerifyMetric(nvlOr(tpl.getVerifyMetric(), ""));
+            } catch (JsonProcessingException e) {
+                throw new BizException("RCM_TPL_JSON_INVALID",
+                        "内置 RCM 决策 JSON 解析失败：" + e.getOriginalMessage());
+            }
+        } else {
+            applyUndecidedDefaults(rcm);
+        }
+        rcm.setStatus("DRAFT");
+        rcm.setRev(0);
+        rcm.setDeleted(0);
+        rcm.setTaskNos(null);
+        rcm.setReviewResult(null);
+        rcm.setReviewerId(null);
+        rcm.setReviewDate(null);
+        rcmMapper.insert(rcm);
+        AuditContext.bizNo(rcm.getRcmNo());
+        return rcmMapper.selectById(rcm.getId());
+    }
+
+    private void applyUndecidedDefaults(RcmDecision rcm) {
+        rcm.setConsequenceType("TBC");
+        rcm.setSafetyEnvConsequence("TBC");
+        rcm.setHiddenFunction("TBC");
+        rcm.setDetectableSign("TBC");
+        rcm.setPfInterval("");
+        rcm.setPfBasis("");
+        rcm.setStateTaskApplicable("TBC");
+        rcm.setRestoreTaskApplicable("TBC");
+        rcm.setReplaceTaskApplicable("TBC");
+        rcm.setFinalStrategy("TO_REVIEW");
+        rcm.setStrategyBasis("");
+        rcm.setInitCycle("");
+        rcm.setCycleBasis("");
+        rcm.setVerifyMetric("");
+        rcm.setHiddenTestReq("");
+        rcm.setNoTaskDisposal("");
+        rcm.setStateTaskDesc("");
+        rcm.setRestoreTaskDesc("");
+        rcm.setReplaceTaskDesc("");
+    }
+
+    private static String nvlOr(String v, String fallback) {
+        return v == null || v.isBlank() ? fallback : v.trim();
     }
 
     private RcmDecision editable(Long id) {

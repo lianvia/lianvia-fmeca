@@ -164,6 +164,9 @@ public class TplLibWriteService {
         if (patch.getScoreHint() != null) {
             target.setScoreHint(patch.getScoreHint().trim());
         }
+        if (patch.getRcmDecisionJson() != null) {
+            target.setRcmDecisionJson(blankToNull(patch.getRcmDecisionJson()));
+        }
     }
 
     private String blankToNull(String value) {

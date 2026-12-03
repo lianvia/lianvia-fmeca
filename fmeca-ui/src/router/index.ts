@@ -30,12 +30,12 @@ const router = createRouter({
       component: () => import('@/views/analysis/fmea/FmeaList.vue'),
       meta: { title: 'FMEA 列表' }
     },
-    // M3/M4 里程碑占位：RCM 决策 / 维护标准 / 发布 / 设置
+    // M3-07：RCM 决策（7 步向导 + 策略周期）
     {
       path: '/analysis/rcm',
-      name: 'RcmWip',
-      component: () => import('@/views/placeholder/WipPage.vue'),
-      meta: { title: 'RCM 决策（建设中）' }
+      name: 'RcmDecision',
+      component: () => import('@/views/analysis/rcm/RcmDecision.vue'),
+      meta: { title: 'RCM 决策' }
     },
     {
       path: '/standard',

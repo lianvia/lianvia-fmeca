@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fmeca.biz.analysis.fm.entity.FmRecord;
 import com.fmeca.biz.analysis.fm.mapper.FmRecordMapper;
 import com.fmeca.biz.analysis.fm.service.FmRecordService;
+import com.fmeca.biz.analysis.rcm.service.RcmDecisionService;
 import com.fmeca.biz.analysis.md.entity.Component;
 import com.fmeca.biz.analysis.md.entity.Equipment;
 import com.fmeca.biz.analysis.md.entity.MdSystem;
@@ -47,6 +48,7 @@ public class BomService {
     private final EquipmentService equipmentService;
     private final WorkshopService workshopService;
     private final BomTemplateService bomTemplateService;
+    private final RcmDecisionService rcmDecisionService;
     private final NoGenerator noGenerator;
 
     /** BOM 树节点：系统 + 其下元件（含每元件 FMEA 条数） */
@@ -209,7 +211,11 @@ public class BomService {
         AuditContext.bizNo(c.getCmpNo());
 
         for (TplFmea item : items) {
-            generateFm(eq.getId(), c.getId(), item);
+            FmRecord saved = generateFm(eq.getId(), c.getId(), item);
+            // M3-06：内置 RCM 决策带出（JSON 非空时生成 DRAFT 决策；已有则幂等跳过）
+            if (item.getRcmDecisionJson() != null && !item.getRcmDecisionJson().isBlank()) {
+                rcmDecisionService.createFromTemplate(saved, item.getRcmDecisionJson());
+            }
         }
         return c;
     }
@@ -243,7 +249,7 @@ public class BomService {
     }
 
     /** 元件库失效模式 → 草稿 FMEA（与手工录入共用编号 / 校验 / 风险计算） */
-    private void generateFm(Long equipmentId, Long componentId, TplFmea item) {
+    private FmRecord generateFm(Long equipmentId, Long componentId, TplFmea item) {
         FmRecord fm = new FmRecord();
         fm.setEquipmentId(equipmentId);
         fm.setComponentId(componentId);
@@ -262,7 +268,7 @@ public class BomService {
         fm.setD(item.getSuggestD());
         fm.setOEvidence(item.getOEvidence());
         fm.setScoreBasis(item.getScoreHint());
-        fmRecordService.create(fm);
+        return fmRecordService.create(fm);
     }
 
     // ---------------------------------------------------------------- 删除（级联）

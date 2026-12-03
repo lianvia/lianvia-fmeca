@@ -89,4 +89,43 @@ public class RcmController {
                                              @RequestBody(required = false) RcmStrategy body) {
         return Result.ok(rcmStrategyService.createFromRcm(rcmId, body));
     }
+
+    /** 编辑策略（SAVE 校验：计量来源/依据必填） */
+    @PutMapping("/strategies/{id}")
+    public Result<RcmStrategy> updateStrategy(@PathVariable Long id, @RequestBody RcmStrategy body) {
+        return Result.ok(rcmStrategyService.update(id, body));
+    }
+
+    /** 周期调整（理由必填，写 strategy_cycle_hist 留痕） */
+    @PostMapping("/strategies/{id}/cycle")
+    public Result<RcmStrategy> adjustCycle(@PathVariable Long id,
+                                           @RequestParam java.math.BigDecimal newCycle,
+                                           @RequestParam String reason,
+                                           @RequestParam(required = false, defaultValue = "MANUAL") String source) {
+        return Result.ok(rcmStrategyService.adjustCycle(id, newCycle, reason, source));
+    }
+
+    /** 周期变更历史 */
+    @GetMapping("/strategies/{id}/cycle-history")
+    public Result<List<com.fmeca.biz.analysis.rcm.entity.StrategyCycleHist>> cycleHistory(@PathVariable Long id) {
+        return Result.ok(rcmStrategyService.cycleHistory(id));
+    }
+
+    /** 提交评审（预警窗口=N 或依据弱会被拦） */
+    @PostMapping("/strategies/{id}/submit")
+    public Result<RcmStrategy> submitStrategy(@PathVariable Long id) {
+        return Result.ok(rcmStrategyService.submit(id));
+    }
+
+    /** 批准策略 */
+    @PostMapping("/strategies/{id}/approve")
+    public Result<RcmStrategy> approveStrategy(@PathVariable Long id) {
+        return Result.ok(rcmStrategyService.approve(id));
+    }
+
+    /** 退回策略（理由必填） */
+    @PostMapping("/strategies/{id}/reject")
+    public Result<RcmStrategy> rejectStrategy(@PathVariable Long id, @RequestParam String reason) {
+        return Result.ok(rcmStrategyService.reject(id, reason));
+    }
 }

@@ -55,6 +55,12 @@ public class RcmStrategy {
 
     private BigDecimal cycleValue;
 
+    /** 计量来源：RUN_HOUR/CYCLE_COUNT/EVENT/STATE 必填（FR-5.2） */
+    private String meterSource;
+
+    /** 当前累计值 */
+    private BigDecimal meterValue;
+
     private String cycleBasis;
 
     private String pfInterval;

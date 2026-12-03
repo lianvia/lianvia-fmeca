@@ -936,6 +936,17 @@ async function removeLibItem(item: LibFmeaItem) {
               当前 {{ (libEditForm.scoreHint ?? '').trim().length }} 字 · 套用到设备后仍可逐行修改
             </span>
           </el-form-item></el-col>
+          <el-col :span="24"><el-form-item label="内置 RCM 决策">
+            <el-input
+              v-model="libEditForm.rcmDecisionJson"
+              type="textarea"
+              :rows="4"
+              placeholder='7 步决策 JSON（键名对应 rcm_decision 字段），留空 = 套用时生成待决策草稿。示例：{"consequenceType":"OPS","safetyEnvConsequence":"N","hiddenFunction":"N","detectableSign":"Y","pfInterval":"P-F=30天","pfBasis":"依据厂家手册","stateTaskApplicable":"Y","restoreTaskApplicable":"N","replaceTaskApplicable":"VFY","finalStrategy":"STATE_MON","strategyBasis":"依据厂家手册","initCycle":"每周","cycleBasis":"依据厂家手册","verifyMetric":"覆盖率100%"}'
+            />
+            <span class="muted" style="font-size: 12px">
+              套用元件时按此 JSON 生成 DRAFT 决策（默认值，现场须复核）· JSON 解析失败会在套用时提示
+            </span>
+          </el-form-item></el-col>
         </el-row>
       </el-form>
       <template #footer>

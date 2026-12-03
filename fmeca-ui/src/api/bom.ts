@@ -67,6 +67,8 @@ export interface LibFmeaItem {
   suggestD: number | null
   recStrategy?: string
   scoreHint?: string
+  /** 内置 RCM 决策 JSON（7 步默认答案，M3-06；套用元件时生成 DRAFT 决策） */
+  rcmDecisionJson?: string
 }
 
 /** BOM 树节点：系统 → 元件 */

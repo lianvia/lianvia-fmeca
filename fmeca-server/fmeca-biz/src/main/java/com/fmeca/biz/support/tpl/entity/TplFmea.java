@@ -77,6 +77,9 @@ public class TplFmea {
     /** 评分提示（取证来源建议） */
     private String scoreHint;
 
+    /** 内置 RCM 决策 JSON（7 步结构化默认答案，M3-06；仅默认值，现场必须复核） */
+    private String rcmDecisionJson;
+
     @Version
     private Integer rev;
 
