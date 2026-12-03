@@ -177,7 +177,7 @@ public class FmRecordService {
         Integer oldRetestS = old.getRetestS();
         Integer oldRetestO = old.getRetestO();
         Integer oldRetestD = old.getRetestD();
-        // 编辑前状态与业务字段快照：用于"退回后自动转草稿"和"已批准记录待复核"标记
+        // 编辑前状态与业务字段快照：用于"退回后自动转草稿"和 D1"已批准不可编辑"守卫
         String oldStatus = old.getStatus();
         FmRecord beforeEdit = new FmRecord();
         applyEditable(old, beforeEdit);
@@ -187,15 +187,17 @@ public class FmRecordService {
         applyCriteriaVersion(old);
         applyReduceRate(old);
         boolean businessChanged = businessChanged(beforeEdit, old);
+        // D1 收敛（M3-01）：已批准记录禁止直接改业务字段，必须走 revise 生成新草稿；
+        // review_required 不再作为"可覆盖已批准数据"的许可（见 02 §6.1）。
+        // 幂等保存（业务字段无变化）放行，避免前端整表回传时误伤。
+        if (DocStatus.APPROVED.name().equals(oldStatus) && businessChanged) {
+            throw new BizException("APPROVED_IMMUTABLE", "已批准记录不可直接编辑，请点击「发起修订」生成新草稿");
+        }
         validateSave(old);
         applyRisk(old);
         if (DocStatus.RETURNED.name().equals(oldStatus)) {
             // 退回件被编辑即进入草稿（RETURNED + EDIT → DRAFT），下一步可重新提交
             old.setStatus(DocStateMachine.next(DocStatus.RETURNED, DocEvent.EDIT).name());
-        }
-        if (DocStatus.APPROVED.name().equals(oldStatus) && businessChanged) {
-            // 已批准记录被修改：保留已批准状态，同时打"待复核"标记（M3 影响分析用）
-            old.setReviewRequired(1);
         }
         fmRecordMapper.updateById(old);
         FmRecord saved = fmRecordMapper.selectById(id);
@@ -305,18 +307,67 @@ public class FmRecordService {
         return fmRecordMapper.selectById(id);
     }
 
-    /** 修订：APPROVED → DRAFT，打"待复核"标记；rev 由乐观锁自动递增 */
+    /**
+     * 修订（M3-01 · D1 收敛）：以已批准记录为蓝本生成一条新草稿（rev+1），
+     * 旧记录保持 APPROVED 不动（02 §6.1 修订版方案）。
+     * - 新草稿继承全部业务字段与判据版本，风险指标按当前阈值重算；
+     * - 新编号 FM-{n}（uk_fm_no 唯一，不能复用旧号），rcm_no / return_reason 清空；
+     * - 首轮与复评评分一并复制到新 fm_id，保留评分依据链；
+     * - 旧记录的 REVISE 动作由审计切面留痕（bizId=旧 id，after=新草稿）。
+     */
     @Audit(bizType = "FM", action = "REVISE", bizIdParam = "id")
     @Transactional(rollbackFor = Exception.class)
     public FmRecord revise(Long id) {
-        FmRecord fm = get(id);
-        DocStatus target = DocStateMachine.next(DocStatus.valueOf(fm.getStatus()), DocEvent.REVISE);
-        AuditContext.snapshotBefore(fm);
-        AuditContext.bizNo(fm.getFmNo());
-        fm.setStatus(target.name());
-        fm.setReviewRequired(1);
-        fmRecordMapper.updateById(fm);
-        return fmRecordMapper.selectById(id);
+        FmRecord old = get(id);
+        // 状态机守卫：仅 APPROVED 允许 REVISE（其它状态抛非法流转）
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(old.getStatus()), DocEvent.REVISE);
+        AuditContext.snapshotBefore(old);
+
+        FmRecord draft = new FmRecord();
+        draft.setEquipmentId(old.getEquipmentId());
+        draft.setComponentId(old.getComponentId());
+        applyEditable(old, draft);
+        applyReduceRate(draft);
+        validateSave(draft);
+        applyRisk(draft);
+        draft.setStatus(target.name());
+        draft.setRev(old.getRev() + 1);
+        draft.setDeleted(0);
+        draft.setReviewRequired(0);
+        draft.setRcmNo(null);
+        draft.setReturnReason(null);
+        draft.setFmNo(noGenerator.next(SeqKey.FM, null));
+        fmRecordMapper.insert(draft);
+        AuditContext.bizNo(draft.getFmNo());
+
+        FmRecord saved = fmRecordMapper.selectById(draft.getId());
+        // 复制评分记录（首轮 + 复评），依据/判据版本/打分人原样继承
+        copyScores(old.getId(), saved.getId());
+        AuditContext.snapshotAfter(saved);
+        return saved;
+    }
+
+    /** 修订时把旧记录的评分行复制到新草稿（保留打分人与依据链） */
+    private void copyScores(Long fromFmId, Long toFmId) {
+        List<FmScore> oldScores = fmScoreMapper.selectList(new LambdaQueryWrapper<FmScore>()
+                .eq(FmScore::getFmId, fromFmId)
+                .orderByAsc(FmScore::getScoreRound));
+        for (FmScore src : oldScores) {
+            FmScore copy = new FmScore();
+            copy.setFmId(toFmId);
+            copy.setScoreRound(src.getScoreRound());
+            copy.setScorerId(src.getScorerId());
+            copy.setS(src.getS());
+            copy.setO(src.getO());
+            copy.setD(src.getD());
+            copy.setBasis(src.getBasis());
+            copy.setCriteriaVersion(src.getCriteriaVersion());
+            copy.setDiscussion(src.getDiscussion());
+            copy.setScoredAt(src.getScoredAt());
+            copy.setRev(0);
+            copy.setDeleted(0);
+            fmScoreMapper.insert(copy);
+        }
     }
 
     // ------------------------------------------------------------------

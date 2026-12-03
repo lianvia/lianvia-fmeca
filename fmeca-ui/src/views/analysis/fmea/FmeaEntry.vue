@@ -102,8 +102,20 @@ const componentOptions = computed(() =>
   }))
 )
 
+/**
+ * D1 收敛（M3-01）：只有草稿/退回件可就地编辑；待评审、已批准、已停用行锁定，
+ * 已批准记录须走「发起修订」生成新草稿（后端 APPROVED_IMMUTABLE 守卫兜底）。
+ * 新增行（isNew）永远可编辑。
+ */
+function rowEditable(row: Record<string, any>): boolean {
+  if (isNew(row)) return true
+  const status = String(row.status ?? '')
+  return status === 'DRAFT' || status === 'RETURNED'
+}
+
 const columns = computed<WideColumn[]>(() =>
   FMEA_COLUMNS.map((col) => {
+    if (col.readonly) return col
     if (col.field === 'componentId') {
       return {
         ...col,
@@ -115,10 +127,11 @@ const columns = computed<WideColumn[]>(() =>
     if (col.field === 'equipmentId') {
       return { ...col, formatter: () => currentEquipment.value?.eqNo ?? '' }
     }
-    if (REQUIRED_SET.has(col.field)) {
-      return { ...col, title: `${col.title} *` }
-    }
-    return col
+    const patched: WideColumn = REQUIRED_SET.has(col.field)
+      ? { ...col, title: `${col.title} *` }
+      : col
+    // 状态门禁：已批准/待评审/停用行不允许就地编辑
+    return { ...patched, editable: (row: Record<string, any>) => rowEditable(row) }
   })
 )
 
@@ -627,7 +640,7 @@ function statusActions(status: unknown): { cmd: 'submit' | 'approve' | 'reject' 
         { cmd: 'reject', label: '退回' }
       ]
     case 'APPROVED':
-      return [{ cmd: 'revise', label: '修订' }]
+      return [{ cmd: 'revise', label: '发起修订' }]
     default:
       return []
   }
@@ -676,9 +689,18 @@ async function changeStatus(row: Row, action: StatusCmd) {
           : action === 'reject'
             ? await rejectRecord(Number(row.id), reason)
             : await reviseRecord(Number(row.id))
-    await replaceRow(row, updated)
-    const verb = { submit: '提交评审', approve: '批准', reject: '退回', revise: '修订' }[action]
-    ElMessage.success(`${rowTitle(row)} 已${verb}，当前状态：${statusText(updated.status)}`)
+    if (action === 'revise') {
+      // D1 收敛（M3-01）：revise 生成新草稿行，旧已批准行保留。
+      // 新草稿追加到列表末尾并选中，避免覆盖原已批准行。
+      rows.value = [...rows.value, { ...updated } as Row]
+      ElMessage.success(
+        `已生成修订草稿 ${updated.fmNo}（第 ${updated.rev} 版），原 ${rowTitle(row)} 保持已批准`
+      )
+    } else {
+      await replaceRow(row, updated)
+      const verb = { submit: '提交评审', approve: '批准', reject: '退回', revise: '修订' }[action]
+      ElMessage.success(`${rowTitle(row)} 已${verb}，当前状态：${statusText(updated.status)}`)
+    }
   } catch (error) {
     const err = error as ApiError
     if (err.code === 'VALIDATION_FAILED' && Array.isArray(err.data)) {
