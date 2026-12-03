@@ -39,15 +39,15 @@ const router = createRouter({
     },
     {
       path: '/standard',
-      name: 'StdWip',
-      component: () => import('@/views/placeholder/WipPage.vue'),
-      meta: { title: '维护标准（建设中）' }
+      name: 'StdWorkspace',
+      component: () => import('@/views/std/StdWorkspace.vue'),
+      meta: { title: '维护标准' }
     },
     {
       path: '/release',
-      name: 'PubWip',
-      component: () => import('@/views/placeholder/WipPage.vue'),
-      meta: { title: '发布（建设中）' }
+      name: 'ReleaseWorkspace',
+      component: () => import('@/views/std/ReleaseWorkspace.vue'),
+      meta: { title: '发布' }
     },
     {
       path: '/settings',

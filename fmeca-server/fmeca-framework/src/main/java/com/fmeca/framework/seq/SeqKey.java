@@ -20,7 +20,12 @@ public enum SeqKey {
     RT("RT", 3, SeqMode.GLOBAL),
     LUB("LUB", 3, SeqMode.GLOBAL),
     PM("PM", 3, SeqMode.GLOBAL),
-    SOP("SOP", 3, SeqMode.GLOBAL);
+    SOP("SOP", 3, SeqMode.GLOBAL),
+
+    /** M4 受控发布：发布批次 B-001 / 问题 IS-001 / 影响分析待复核 RV-001 */
+    BATCH("B", 3, SeqMode.GLOBAL),
+    ISSUE("IS", 3, SeqMode.GLOBAL),
+    RV("RV", 3, SeqMode.GLOBAL);
 
     private final String prefix;
     private final int width;
