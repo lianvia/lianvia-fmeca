@@ -77,6 +77,18 @@ public class EquipmentService {
     @Audit(bizType = "EQ", action = "CREATE")
     @Transactional(rollbackFor = Exception.class)
     public Equipment create(Equipment input) {
+        return doCreate(input, null);
+    }
+
+    /**
+     * 导入通道（M5-01）：与 create 同一套校验与默认值。
+     * 差异仅在编号：存量 Excel 的编号必须原样保留（追溯链要求），为空时才走编号服务生成。
+     */
+    public Equipment createImported(Equipment input, String forcedEqNo) {
+        return doCreate(input, forcedEqNo);
+    }
+
+    private Equipment doCreate(Equipment input, String forcedEqNo) {
         String name = requireText(input.getEqName(), "设备名称", 100);
         String functionDesc = requireText(input.getFunctionDesc(), "设备功能", 0);
         String perfStd = requireText(input.getPerfStd(), "性能标准", 0);
@@ -121,8 +133,11 @@ public class EquipmentService {
         eq.setStatus("DRAFT");
         eq.setRev(0);
         eq.setDeleted(0);
-        // 编号在任何校验之后生成，避免"校验失败也吃掉号"
-        eq.setEqNo(noGenerator.next(SeqKey.EQ, lineCode));
+        // 编号在任何校验之后生成，避免"校验失败也吃掉号"；
+        // 导入通道优先保留 Excel 原编号（唯一性兜底校验）
+        eq.setEqNo(forcedEqNo == null || forcedEqNo.isBlank()
+                ? noGenerator.next(SeqKey.EQ, lineCode)
+                : assertEqNoUnique(forcedEqNo.trim()));
         equipmentMapper.insert(eq);
         AuditContext.bizNo(eq.getEqNo());
         return eq;
@@ -222,6 +237,16 @@ public class EquipmentService {
                 .findFirst()
                 .orElseThrow(() -> new BizException("LINE_NOT_FOUND", "产线不存在：" + lineCode));
         return new ArrayList<>(workshopService.treeIds(line.getId()));
+    }
+
+    /** 导入通道兜底：编号保留时校验厂内唯一（预检已查，此处防并发/脏数据） */
+    private String assertEqNoUnique(String eqNo) {
+        Long dup = equipmentMapper.selectCount(new LambdaQueryWrapper<Equipment>()
+                .eq(Equipment::getEqNo, eqNo));
+        if (dup != null && dup > 0) {
+            throw new BizException("EQ_NO_DUPLICATE", "设备编号已存在：" + eqNo);
+        }
+        return eqNo;
     }
 
     private String requireText(String value, String label, int maxLen) {

@@ -35,6 +35,9 @@ export default defineConfig({
       '/rcm': 'http://127.0.0.1:8080',
       '/std': 'http://127.0.0.1:8080',
       '/release': 'http://127.0.0.1:8080',
+      '/import': 'http://127.0.0.1:8080',
+      '/export': 'http://127.0.0.1:8080',
+      '/support': 'http://127.0.0.1:8080',
       '/actuator': 'http://127.0.0.1:8080'
     }
   }

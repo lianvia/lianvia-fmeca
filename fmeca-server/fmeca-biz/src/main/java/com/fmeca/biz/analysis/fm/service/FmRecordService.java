@@ -132,6 +132,18 @@ public class FmRecordService {
     @Audit(bizType = "FM", action = "CREATE")
     @Transactional(rollbackFor = Exception.class)
     public FmRecord create(FmRecord input) {
+        return doCreate(input, null);
+    }
+
+    /**
+     * 导入通道（M5-01）：与 create 同一套校验、风险计算与评分落档；
+     * 存量 Excel 的 FMEA 编号原样保留，空则走编号服务生成。
+     */
+    public FmRecord createImported(FmRecord input, String forcedFmNo) {
+        return doCreate(input, forcedFmNo);
+    }
+
+    private FmRecord doCreate(FmRecord input, String forcedFmNo) {
         if (input.getEquipmentId() == null || input.getComponentId() == null) {
             throw new BizException("FM_REF_REQUIRED", "必须选择设备与部件");
         }
@@ -148,7 +160,10 @@ public class FmRecordService {
         fm.setStatus("DRAFT");
         fm.setRev(0);
         fm.setDeleted(0);
-        fm.setFmNo(noGenerator.next(SeqKey.FM, null));
+        // 导入通道优先保留 Excel 原编号（唯一性兜底校验），否则走编号服务
+        fm.setFmNo(forcedFmNo == null || forcedFmNo.isBlank()
+                ? noGenerator.next(SeqKey.FM, null)
+                : assertFmNoUnique(forcedFmNo.trim()));
         fmRecordMapper.insert(fm);
         AuditContext.bizNo(fm.getFmNo());
         // 读回生成列 rpn
@@ -534,6 +549,16 @@ public class FmRecordService {
      * 按当前工厂阈值计算并回填 risk_level / need_rcm / action_priority / high_severity。
      * 分值为空时四项一并清空（high_severity 归 0），避免残留旧风险结论。
      */
+    /** 导入通道兜底：编号保留时校验厂内唯一（预检已查，此处防并发/脏数据） */
+    private String assertFmNoUnique(String fmNo) {
+        Long dup = fmRecordMapper.selectCount(new LambdaQueryWrapper<FmRecord>()
+                .eq(FmRecord::getFmNo, fmNo));
+        if (dup != null && dup > 0) {
+            throw new BizException("FM_NO_DUPLICATE", "FMEA 编号已存在：" + fmNo);
+        }
+        return fmNo;
+    }
+
     private void applyRisk(FmRecord fm) {
         RiskResult r = RiskCalculator.evaluate(fm.getS(), fm.getO(), fm.getD(),
                 "Y".equals(fm.getSevereConsequence()), riskThresholdProvider.current());

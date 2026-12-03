@@ -63,6 +63,17 @@ public class ComponentService {
     @Audit(bizType = "CMP", action = "CREATE")
     @Transactional(rollbackFor = Exception.class)
     public Component create(Component input) {
+        return doCreate(input, null);
+    }
+
+    /**
+     * 导入通道（M5-01）：与 create 同一套校验；存量 Excel 部件编号原样保留，空则生成。
+     */
+    public Component createImported(Component input, String forcedCmpNo) {
+        return doCreate(input, forcedCmpNo);
+    }
+
+    private Component doCreate(Component input, String forcedCmpNo) {
         if (input.getEquipmentId() == null) {
             throw new BizException("CMP_EQUIPMENT_REQUIRED", "部件必须挂在设备下");
         }
@@ -98,9 +109,12 @@ public class ComponentService {
         cmp.setStatus("DRAFT");
         cmp.setRev(0);
         cmp.setDeleted(0);
-        // 产线继承自设备当前归属；编号生成后固定，设备调线不回溯
+        // 产线继承自设备当前归属；编号生成后固定，设备调线不回溯；
+        // 导入通道优先保留 Excel 原编号（唯一性兜底校验）
         String lineCode = workshopService.lineCodeOfStation(equipment.getWorkshopId());
-        cmp.setCmpNo(noGenerator.next(SeqKey.CMP, lineCode));
+        cmp.setCmpNo(forcedCmpNo == null || forcedCmpNo.isBlank()
+                ? noGenerator.next(SeqKey.CMP, lineCode)
+                : assertCmpNoUnique(forcedCmpNo.trim()));
         componentMapper.insert(cmp);
         AuditContext.bizNo(cmp.getCmpNo());
         return cmp;
@@ -160,6 +174,16 @@ public class ComponentService {
     }
 
     // ------------------------------------------------------------------
+
+    /** 导入通道兜底：编号保留时校验厂内唯一（预检已查，此处防并发/脏数据） */
+    private String assertCmpNoUnique(String cmpNo) {
+        Long dup = componentMapper.selectCount(new LambdaQueryWrapper<Component>()
+                .eq(Component::getCmpNo, cmpNo));
+        if (dup != null && dup > 0) {
+            throw new BizException("CMP_NO_DUPLICATE", "部件编号已存在：" + cmpNo);
+        }
+        return cmpNo;
+    }
 
     private void assertPositionUnique(Long equipmentId, String positionNo, Long excludeId) {
         LambdaQueryWrapper<Component> qw = new LambdaQueryWrapper<Component>()
