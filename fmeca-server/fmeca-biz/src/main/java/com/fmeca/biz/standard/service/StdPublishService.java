@@ -20,6 +20,7 @@ import com.fmeca.biz.standard.entity.*;
 import com.fmeca.biz.standard.mapper.*;
 import com.fmeca.biz.standard.support.StdDocEvent;
 import com.fmeca.biz.standard.support.StdDocStatus;
+import com.fmeca.biz.standard.service.RouteService;
 import com.fmeca.biz.standard.support.StdStateMachine;
 import com.fmeca.common.exception.BizException;
 import com.fmeca.framework.audit.Audit;
@@ -68,6 +69,7 @@ public class StdPublishService implements ReleasePublisher {
     private final RcmStrategyMapper strategyMapper;
     private final NoGenerator noGenerator;
     private final ObjectMapper objectMapper;
+    private final RouteService routeService;
 
     @Override
     @Audit(bizType = "STD", action = "PUBLISH")
@@ -415,13 +417,26 @@ public class StdPublishService implements ReleasePublisher {
                 .and(w -> w.eq(fmNo != null, StdPm::getFmNo, fmNo)
                         .or().eq(rcmNo != null, StdPm::getRcmNo, rcmNo)
                         .or().eq(stNo != null, StdPm::getStNo, stNo))), result, ref);
+        // 路线反查（M6-04）：命中标准的路线项同样标待复核（BR-6.6.3 同口径），仅已发布路线计入
+        int routeCnt = 0;
+        for (Map<String, Object> hit : List.copyOf(result)) {
+            for (Map<String, Object> r : routeService.routesOfStd(String.valueOf(hit.get("docNo")))) {
+                if (!"PUBLISHED".equals(r.get("status"))) continue;
+                r.put("stdDocNo", hit.get("docNo"));
+                r.put("ref", ref);
+                result.add(r);
+                routeCnt++;
+            }
+        }
         long exists = issueMapper.selectCount(new LambdaQueryWrapper<WfIssue>()
                 .like(WfIssue::getIssueDesc, ref)
                 .in(WfIssue::getStatus, List.of("OPEN", "FIXING")));
         if (!result.isEmpty() && exists == 0) {
             WfIssue issue = new WfIssue();
             issue.setIssueNo(noGenerator.next(SeqKey.RV, null));
-            issue.setIssueDesc("上游变更待复核：" + ref + "（影响 " + result.size() + " 份已发布标准）");
+            issue.setIssueDesc(routeCnt > 0
+                    ? "上游变更待复核：" + ref + "（影响 " + (result.size() - routeCnt) + " 份已发布标准，另涉及 " + routeCnt + " 条路线待复核）"
+                    : "上游变更待复核：" + ref + "（影响 " + result.size() + " 份已发布标准）");
             issue.setImpact(result.stream().map(r -> String.valueOf(r.get("docNo"))).reduce((a, b) -> a + "," + b).orElse(""));
             issue.setStatus("OPEN");
             issue.setRev(0); issue.setDeleted(0);

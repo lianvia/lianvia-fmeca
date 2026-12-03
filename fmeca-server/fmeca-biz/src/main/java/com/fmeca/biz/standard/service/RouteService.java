@@ -188,6 +188,7 @@ public class RouteService {
         item.setRev(0);
         item.setDeleted(0);
         itemMapper.insert(item);
+        renumber(route); // 同步重排 seq 并维护 item_count（修复：addItem 原先漏维护）
         AuditContext.bizNo(route.getDocNo());
         return item;
     }
