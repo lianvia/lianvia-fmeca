@@ -108,6 +108,12 @@ public class ReleaseController {
                 reviewDate == null || reviewDate.isBlank() ? null : LocalDate.parse(reviewDate)));
     }
 
+    /** 15 项闭环检查模板（M5-04） */
+    @GetMapping("/check-tpls")
+    public Result<List<SysCheckTpl>> checkTemplates() {
+        return Result.ok(batchService.checkTemplates());
+    }
+
     @GetMapping("/stats")
     public Result<Map<String, Object>> stats() {
         return Result.ok(batchService.stats());

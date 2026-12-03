@@ -53,6 +53,12 @@ public class ReleaseBatchService {
     private final ReleaseGateService gateService;
     private final ReleasePublisher publisher;
 
+    /** 15 项闭环检查模板（M5-04 补查询接口，供发布包导出与前端展示） */
+    public List<SysCheckTpl> checkTemplates() {
+        return checkTplMapper.selectList(new LambdaQueryWrapper<SysCheckTpl>()
+                .orderByAsc(SysCheckTpl::getItemNo));
+    }
+
     public List<WfReleaseBatch> list(String status) {
         LambdaQueryWrapper<WfReleaseBatch> qw = new LambdaQueryWrapper<>();
         if (status != null && !status.isBlank()) qw.eq(WfReleaseBatch::getStatus, status.trim().toUpperCase());
