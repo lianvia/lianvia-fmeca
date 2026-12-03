@@ -38,6 +38,9 @@ export default defineConfig({
       '/import': 'http://127.0.0.1:8080',
       '/export': 'http://127.0.0.1:8080',
       '/support': 'http://127.0.0.1:8080',
+      '/loop': 'http://127.0.0.1:8080',
+      '/route': 'http://127.0.0.1:8080',
+      '/tpl': 'http://127.0.0.1:8080',
       '/actuator': 'http://127.0.0.1:8080'
     }
   }

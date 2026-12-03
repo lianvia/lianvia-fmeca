@@ -25,7 +25,10 @@ public enum SeqKey {
     /** M4 受控发布：发布批次 B-001 / 问题 IS-001 / 影响分析待复核 RV-001 */
     BATCH("B", 3, SeqMode.GLOBAL),
     ISSUE("IS", 3, SeqMode.GLOBAL),
-    RV("RV", 3, SeqMode.GLOBAL);
+    RV("RV", 3, SeqMode.GLOBAL),
+
+    /** M6 闭环：试运行记录 TR-001 */
+    TR("TR", 3, SeqMode.GLOBAL);
 
     private final String prefix;
     private final int width;
