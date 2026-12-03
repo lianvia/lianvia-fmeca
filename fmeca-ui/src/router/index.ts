@@ -4,7 +4,8 @@ import { isLoggedIn, session } from '@/session'
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/analysis/fmea' },
+    // 默认页 = 设备与 BOM 拆解（评审 v3.0：主流程起点）
+    { path: '/', redirect: '/bom' },
     {
       path: '/login',
       name: 'Login',
@@ -12,16 +13,47 @@ const router = createRouter({
       meta: { title: '登录' }
     },
     {
+      path: '/bom',
+      name: 'DeviceBom',
+      component: () => import('@/views/bom/DeviceBom.vue'),
+      meta: { title: '设备与 BOM 拆解' }
+    },
+    {
       path: '/analysis/fmea',
       name: 'FmeaEntry',
       component: () => import('@/views/analysis/fmea/FmeaEntry.vue'),
-      meta: { title: '功能与 FMEA 录入' }
+      meta: { title: 'FMEA 分析' }
     },
     {
       path: '/analysis/fmea/list',
       name: 'FmeaList',
       component: () => import('@/views/analysis/fmea/FmeaList.vue'),
       meta: { title: 'FMEA 列表' }
+    },
+    // M3/M4 里程碑占位：RCM 决策 / 维护标准 / 发布 / 设置
+    {
+      path: '/analysis/rcm',
+      name: 'RcmWip',
+      component: () => import('@/views/placeholder/WipPage.vue'),
+      meta: { title: 'RCM 决策（建设中）' }
+    },
+    {
+      path: '/standard',
+      name: 'StdWip',
+      component: () => import('@/views/placeholder/WipPage.vue'),
+      meta: { title: '维护标准（建设中）' }
+    },
+    {
+      path: '/release',
+      name: 'PubWip',
+      component: () => import('@/views/placeholder/WipPage.vue'),
+      meta: { title: '发布（建设中）' }
+    },
+    {
+      path: '/settings',
+      name: 'SetWip',
+      component: () => import('@/views/placeholder/WipPage.vue'),
+      meta: { title: '设置（建设中）' }
     },
     {
       path: '/dev/wide-table',

@@ -56,6 +56,11 @@ export function pageEquipment(params: {
   return http.get<PageResult<Equipment>>(`/md/equipment/page${queryString(params)}`)
 }
 
+/** 删除设备：后端校验 FMEA / BOM 引用，有引用会返回业务错误 */
+export function deleteEquipment(id: number): Promise<void> {
+  return http.del<void>(`/md/equipment/${id}`)
+}
+
 export function listComponents(equipmentId: number, keyword?: string): Promise<Component[]> {
   return http.get<Component[]>(`/md/component/list${queryString({ equipmentId, keyword })}`)
 }

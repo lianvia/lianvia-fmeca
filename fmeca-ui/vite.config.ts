@@ -24,7 +24,8 @@ export default defineConfig({
     }
   },
   server: {
-    port: 5173,
+    port: 5175,//vite默认5173，但我有多个服务，为了避免冲突，设置为5174
+    strictPort: true,//强制使用指定端口，没有这句会先看5173是否占用，没占用则运行在默认5173上
     proxy: {
       '/auth': 'http://127.0.0.1:8080',
       '/sys': 'http://127.0.0.1:8080',

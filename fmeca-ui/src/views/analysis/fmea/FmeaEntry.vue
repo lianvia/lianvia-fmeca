@@ -11,12 +11,17 @@ import type {
 import { session } from '@/session'
 import { listComponents, pageEquipment, type Component, type Equipment } from '@/api/md'
 import {
+  approveRecord,
   createRecord,
   deleteRecord,
   listByEquipment,
   listScores,
+  rejectRecord,
+  reviseRecord,
   scoreCounts,
+  submitRecord,
   updateRecord,
+  type FmRecord,
   type FmScore
 } from '@/api/fm'
 import { activeVersion, listCriteria, type SodCriteria } from '@/api/sod'
@@ -27,7 +32,8 @@ import {
   EDITABLE_FIELDS,
   FMEA_COLUMNS,
   NUMBER_FIELDS,
-  REQUIRED_FIELDS
+  REQUIRED_FIELDS,
+  STATUS_LABELS
 } from './columns'
 
 /**
@@ -598,6 +604,139 @@ async function saveAll() {
 function batchToRcm() {
   // M3 实现：按选中 FMEA 生成 RCM 决策
 }
+
+// ---------------------------------------------------------------- 状态流转（M2-08）
+// 草稿/退回 → 提交评审 → 待评审 → 批准/退回；已批准 → 修订回草稿。
+// 操作入口：行尾「状态 ▾」下拉 + 工具栏「提交评审」（批量提交草稿与退回件）。
+
+const statusBusy = ref(false)
+
+function statusText(status?: string): string {
+  return STATUS_LABELS[status ?? ''] ?? status ?? ''
+}
+
+/** 当前状态可执行的状态动作（空数组 = 无可执行动作） */
+function statusActions(status: unknown): { cmd: 'submit' | 'approve' | 'reject' | 'revise'; label: string }[] {
+  switch (String(status ?? '')) {
+    case 'DRAFT':
+    case 'RETURNED':
+      return [{ cmd: 'submit', label: '提交评审' }]
+    case 'PENDING':
+      return [
+        { cmd: 'approve', label: '批准' },
+        { cmd: 'reject', label: '退回' }
+      ]
+    case 'APPROVED':
+      return [{ cmd: 'revise', label: '修订' }]
+    default:
+      return []
+  }
+}
+
+type StatusCmd = 'submit' | 'approve' | 'reject' | 'revise'
+
+async function replaceRow(row: Row, updated: FmRecord) {
+  const index = rows.value.findIndex((item) => item === row)
+  if (index >= 0) {
+    rows.value = rows.value.map((item, i) => (i === index ? ({ ...updated } as Row) : item))
+  }
+}
+
+/** 单条状态流转；提交被校验拦截时把违规项标红到单元格 */
+async function changeStatus(row: Row, action: StatusCmd) {
+  if (isNew(row)) {
+    ElMessage.warning('请先保存该行再变更状态')
+    return
+  }
+  if (dirty.has(row.id)) {
+    ElMessage.warning('该行有未保存的修改，请先保存再变更状态')
+    return
+  }
+  let reason = ''
+  if (action === 'reject') {
+    try {
+      const input = await ElMessageBox.prompt('请输入退回理由（必填，将记录到该条 FMEA）', '退回 FMEA', {
+        confirmButtonText: '确认退回',
+        cancelButtonText: '取消',
+        inputPattern: /\S+/,
+        inputErrorMessage: '退回理由不能为空'
+      })
+      reason = input.value.trim()
+    } catch {
+      return
+    }
+  }
+  statusBusy.value = true
+  try {
+    const updated =
+      action === 'submit'
+        ? await submitRecord(Number(row.id))
+        : action === 'approve'
+          ? await approveRecord(Number(row.id))
+          : action === 'reject'
+            ? await rejectRecord(Number(row.id), reason)
+            : await reviseRecord(Number(row.id))
+    await replaceRow(row, updated)
+    const verb = { submit: '提交评审', approve: '批准', reject: '退回', revise: '修订' }[action]
+    ElMessage.success(`${rowTitle(row)} 已${verb}，当前状态：${statusText(updated.status)}`)
+  } catch (error) {
+    const err = error as ApiError
+    if (err.code === 'VALIDATION_FAILED' && Array.isArray(err.data)) {
+      const violations = (err.data as { field?: string; message: string; action?: string }[]).filter(
+        (item) => item.action !== 'AUTO_FIX'
+      )
+      tableRef.value?.setErrors(
+        violations.map((item) => ({ rowId: row.id, field: item.field ?? '', msg: item.message }))
+      )
+      ElMessage.error(
+        `校验未通过：${violations[0]?.message ?? '请检查标红单元格'}${violations.length > 1 ? `（共 ${violations.length} 处）` : ''}`
+      )
+    } else {
+      notifyError(error)
+    }
+  } finally {
+    statusBusy.value = false
+  }
+}
+
+/** 批量提交评审：所有可提交（草稿/退回）的已保存行，逐条提交并汇总结果 */
+async function batchSubmit() {
+  const targets = rows.value.filter(
+    (row) => !isNew(row) && !dirty.has(row.id) && statusActions(row.status).some((item) => item.cmd === 'submit')
+  )
+  if (targets.length === 0) {
+    ElMessage.info('当前没有可提交的草稿或退回记录（未保存的行请先保存）')
+    return
+  }
+  statusBusy.value = true
+  const failures: string[] = []
+  let succeeded = 0
+  try {
+    for (const row of targets) {
+      try {
+        const updated = await submitRecord(Number(row.id))
+        await replaceRow(row, updated)
+        succeeded += 1
+      } catch (error) {
+        const err = error as ApiError
+        failures.push(
+          err.code === 'VALIDATION_FAILED' && Array.isArray(err.data)
+            ? `${rowTitle(row)}：${(err.data as { message: string }[]).map((item) => item.message).join('；')}`
+            : `${rowTitle(row)}：${err.message || '提交失败'}`
+        )
+      }
+    }
+  } finally {
+    statusBusy.value = false
+  }
+  if (failures.length === 0) {
+    ElMessage.success(`已提交 ${succeeded} 条 FMEA 进入待评审`)
+  } else if (succeeded > 0) {
+    ElMessage.warning(`提交完成：成功 ${succeeded} 条，失败 ${failures.length} 条。${failures[0]}`)
+  } else {
+    ElMessage.error(failures[0] ?? '提交失败')
+  }
+}
 </script>
 
 <template>
@@ -629,6 +768,9 @@ function batchToRcm() {
         <span class="fmea__meta">共 {{ rows.length }} 行 · 未保存 {{ dirtyCount }}</span>
         <el-button size="small" @click="refresh">刷新</el-button>
         <el-button size="small" @click="addRow">新增行</el-button>
+        <el-button size="small" type="success" plain :loading="statusBusy" @click="batchSubmit">
+          提交评审
+        </el-button>
         <el-tooltip content="M3 实现：按选中 FMEA 生成 RCM 决策，自动带出功能/失效模式/影响" placement="top">
           <span class="fmea__disabled-wrap">
             <el-button size="small" disabled @click="batchToRcm">批量转 RCM</el-button>
@@ -664,8 +806,31 @@ function batchToRcm() {
         @paste="onPaste"
       >
         <template #actions="{ row }">
-          <el-button link type="primary" size="small" @click="copyRow(row)">复制</el-button>
-          <el-button link type="danger" size="small" @click="removeRow(row)">删除</el-button>
+          <div class="fmea__ops">
+            <el-dropdown
+              trigger="click"
+              placement="bottom-start"
+              :disabled="statusActions(row.status).length === 0"
+              @command="(cmd: StatusCmd) => changeStatus(row as Row, cmd)"
+            >
+              <span class="fmea__status" :class="`st--${String(row.status).toLowerCase()}`">
+                {{ statusText(row.status) }}<template v-if="statusActions(row.status).length"> ▾</template>
+              </span>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="item in statusActions(row.status)"
+                    :key="item.cmd"
+                    :command="item.cmd"
+                  >
+                    {{ item.label }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <el-button link type="primary" size="small" @click="copyRow(row)">复制</el-button>
+            <el-button link type="danger" size="small" @click="removeRow(row)">删除</el-button>
+          </div>
         </template>
       </WideTable>
     </div>
@@ -735,5 +900,47 @@ function batchToRcm() {
 .fmea__table {
   flex: 1;
   min-height: 0;
+}
+
+/* 行尾操作列：状态标签（兼状态流转下拉触发器）+ 复制/删除 */
+.fmea__ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.fmea__status {
+  display: inline-block;
+  min-width: 46px;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 12px;
+  cursor: pointer;
+  background: #f0f2f5;
+  color: #606266;
+  user-select: none;
+}
+
+.fmea__status.st--draft,
+.fmea__status.st--returned {
+  background: #fdf6ec;
+  color: #e6a23c;
+}
+
+.fmea__status.st--pending {
+  background: #ecf5ff;
+  color: #409eff;
+}
+
+.fmea__status.st--approved {
+  background: #f0f9eb;
+  color: #67c23a;
+}
+
+.fmea__status.st--disabled {
+  background: #f4f4f5;
+  color: #909399;
 }
 </style>

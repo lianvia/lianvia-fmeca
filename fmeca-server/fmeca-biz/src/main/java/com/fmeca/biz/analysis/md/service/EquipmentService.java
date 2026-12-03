@@ -2,9 +2,13 @@ package com.fmeca.biz.analysis.md.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fmeca.biz.analysis.fm.entity.FmRecord;
+import com.fmeca.biz.analysis.fm.mapper.FmRecordMapper;
 import com.fmeca.biz.analysis.md.entity.Equipment;
+import com.fmeca.biz.analysis.md.entity.MdSystem;
 import com.fmeca.biz.analysis.md.entity.Workshop;
 import com.fmeca.biz.analysis.md.mapper.EquipmentMapper;
+import com.fmeca.biz.analysis.md.mapper.MdSystemMapper;
 import com.fmeca.common.exception.BizException;
 import com.fmeca.framework.audit.Audit;
 import com.fmeca.framework.audit.AuditContext;
@@ -35,6 +39,8 @@ public class EquipmentService {
     private final EquipmentMapper equipmentMapper;
     private final WorkshopService workshopService;
     private final NoGenerator noGenerator;
+    private final FmRecordMapper fmRecordMapper;
+    private final MdSystemMapper systemMapper;
 
     /** 分页列表：按产线 / 工位 / 关键性 / 状态 / 关键字筛选 */
     public Page<Equipment> page(long current, long size, String lineCode, Long workshopId,
@@ -189,6 +195,19 @@ public class EquipmentService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
         Equipment old = get(id);
+        Long fmeaCount = fmRecordMapper.selectCount(new LambdaQueryWrapper<FmRecord>()
+                .eq(FmRecord::getEquipmentId, id));
+        if (fmeaCount > 0) {
+            throw new BizException("EQ_HAS_FMEA",
+                    "设备「" + old.getEqName() + "」下存在 " + fmeaCount + " 条 FMEA 记录，禁止删除；"
+                            + "请先在 BOM 页删除对应系统/元件（会级联移除 FMEA），或走设备停用流程");
+        }
+        Long sysCount = systemMapper.selectCount(new LambdaQueryWrapper<MdSystem>()
+                .eq(MdSystem::getEquipmentId, id));
+        if (sysCount > 0) {
+            throw new BizException("EQ_HAS_BOM",
+                    "设备「" + old.getEqName() + "」下还有 " + sysCount + " 个系统（BOM），请先删除后再删除设备");
+        }
         AuditContext.snapshotBefore(old);
         AuditContext.bizNo(old.getEqNo());
         equipmentMapper.deleteById(id);

@@ -1,9 +1,13 @@
 import type { WideColumn, WideOption } from '@/components/WideTable/types'
 
 /**
- * 功能与 FMEA 列定义（01 §7.2.3 的 31 项字段全量铺开）：
- * - 复评 S/O/D 拆成 3 列，另有措施验证日期、O 取证来源、状态等系统必需列；
- * - 计算列（RPN / 风险等级 / 需 RCM / 行动优先级 / 复评 RPN / 降低率）一律 readonly，
+ * 功能与 FMEA 列定义（精简版：只展示到「O取证来源」）。
+ *
+ * 用户反馈：O取证来源之后的措施/复评/闭环字段在该界面不需要。
+ * - 界面列只保留「功能链 + 评分链 + 评分依据 + O取证来源」；
+ * - EDITABLE_FIELDS 仍保留全部历史字段，保存时原值回传，
+ *   避免后端 applyEditable 把历史数据清空；后端 SAVE/SUBMIT 校验链不变；
+ * - 计算列（RPN / 风险等级 / 需 RCM / 行动优先级）一律 readonly，
  *   既不接受编辑也不参与粘贴，保存后由后端回传刷新。
  */
 
@@ -11,13 +15,6 @@ export const SEVERE_CONSEQUENCE_OPTIONS: WideOption[] = [
   { label: '是', value: 'Y' },
   { label: '否', value: 'N' },
   { label: '待确认', value: 'TBC' }
-]
-
-export const MEASURE_TARGET_OPTIONS: WideOption[] = [
-  { label: '降 S', value: 'S' },
-  { label: '降 O', value: 'O' },
-  { label: '降 D', value: 'D' },
-  { label: '多项', value: 'COMBO' }
 ]
 
 export const O_EVIDENCE_OPTIONS: WideOption[] = [
@@ -34,7 +31,7 @@ const PRIORITY_LABELS: Record<string, string> = {
   EVAL: '评估',
   ROUTINE: '常规'
 }
-const STATUS_LABELS: Record<string, string> = {
+export const STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿',
   PENDING: '待评审',
   APPROVED: '已批准',
@@ -44,65 +41,6 @@ const STATUS_LABELS: Record<string, string> = {
 
 function lookup(labels: Record<string, string>) {
   return (value: unknown) => (value === null || value === undefined ? '' : labels[String(value)] ?? String(value))
-}
-
-function toNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') {
-    return null
-  }
-  const num = Number(value)
-  return Number.isFinite(num) ? num : null
-}
-
-/** 复评必须建立在"措施验证日期"之上（BR-6.2.12）；未填日期时复评列不可编辑 */
-function retestEditable(row: Record<string, any>): boolean {
-  const value = row.measureVerifiedDate
-  return value !== null && value !== undefined && String(value).trim() !== ''
-}
-
-/** 风险降低率展示：负数为错误、<30% 提示措施效果有限（BR-6.1.5 / FR-3.7） */
-function formatReduceRate(value: unknown, row: Record<string, any>): string {
-  const s = toNumber(row.s)
-  const o = toNumber(row.o)
-  const d = toNumber(row.d)
-  const rs = toNumber(row.retestS)
-  const ro = toNumber(row.retestO)
-  const rd = toNumber(row.retestD)
-  const hasRetest = rs !== null || ro !== null || rd !== null
-  let rate: number | null
-  if (hasRetest) {
-    if (rs === null || ro === null || rd === null || s === null || o === null || d === null) {
-      return ''
-    }
-    const rpn = s * o * d
-    if (rpn <= 0) {
-      return ''
-    }
-    rate = 1 - (rs * ro * rd) / rpn
-  } else {
-    rate = toNumber(value)
-  }
-  if (rate === null) {
-    return ''
-  }
-  const pct = (rate * 100).toFixed(2).replace(/\.?0+$/, '')
-  if (rate < 0) {
-    return `${pct}%（评分或措施有误）`
-  }
-  if (rate < 0.3) {
-    return `${pct}%（措施效果有限）`
-  }
-  return `${pct}%`
-}
-
-function retestRpnText(value: unknown, row: Record<string, any>): string {
-  const rs = toNumber(row.retestS)
-  const ro = toNumber(row.retestO)
-  const rd = toNumber(row.retestD)
-  if (rs !== null && ro !== null && rd !== null) {
-    return String(rs * ro * rd)
-  }
-  return value === null || value === undefined ? '' : String(value)
 }
 
 export const FMEA_COLUMNS: WideColumn[] = [
@@ -170,52 +108,6 @@ export const FMEA_COLUMNS: WideColumn[] = [
     editor: 'select',
     options: O_EVIDENCE_OPTIONS,
     pasteable: false
-  },
-  { field: 'measure', title: '建议改进/维护措施', width: 200 },
-  {
-    field: 'measureTarget',
-    title: '目标降项',
-    width: 92,
-    align: 'center',
-    editor: 'select',
-    options: MEASURE_TARGET_OPTIONS,
-    pasteable: false
-  },
-  { field: 'targetScore', title: '目标分值', width: 84, align: 'center', editor: 'number', min: 1, max: 10 },
-  { field: 'deptId', title: '责任部门ID', width: 94, align: 'center', editor: 'number' },
-  { field: 'planDate', title: '计划完成日', width: 118, align: 'center', editor: 'date' },
-  { field: 'retestS', title: '复评S', width: 74, align: 'center', editor: 'number', min: 1, max: 10, editable: retestEditable },
-  { field: 'retestO', title: '复评O', width: 74, align: 'center', editor: 'number', min: 1, max: 10, editable: retestEditable },
-  { field: 'retestD', title: '复评D', width: 74, align: 'center', editor: 'number', min: 1, max: 10, editable: retestEditable },
-  {
-    field: 'retestRpn',
-    title: '复评RPN',
-    width: 86,
-    align: 'center',
-    fixed: 'right',
-    readonly: true,
-    formatter: retestRpnText
-  },
-  {
-    field: 'reduceRate',
-    title: '风险降低率',
-    width: 150,
-    align: 'center',
-    fixed: 'right',
-    readonly: true,
-    formatter: formatReduceRate
-  },
-  { field: 'measureVerifiedDate', title: '措施验证日期', width: 118, align: 'center', editor: 'date' },
-  { field: 'conclusion', title: '处置结论/不安排理由', width: 200 },
-  { field: 'rcmNo', title: '关联RCM编号', width: 110, fixed: 'right', readonly: true },
-  {
-    field: 'status',
-    title: '状态',
-    width: 86,
-    align: 'center',
-    fixed: 'right',
-    readonly: true,
-    formatter: lookup(STATUS_LABELS)
   }
 ]
 
@@ -236,7 +128,11 @@ export const REQUIRED_FIELDS: { field: string; label: string }[] = [
   { field: 'd', label: 'D' }
 ]
 
-/** 保存时回传的字段白名单：计算列一律不传，避免与后端计算冲突 */
+/**
+ * 保存时回传的字段白名单：计算列一律不传，避免与后端计算冲突。
+ * 注意：此处保留界面已隐藏的历史字段（措施/复评/闭环），
+ * 因为后端 applyEditable 整体覆盖——不传会把库里已有数据清空。
+ */
 export const EDITABLE_FIELDS: string[] = [
   'functionDesc',
   'perfStd',

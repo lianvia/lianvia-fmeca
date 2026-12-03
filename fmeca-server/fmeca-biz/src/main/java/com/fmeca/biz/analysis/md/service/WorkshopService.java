@@ -28,7 +28,8 @@ import java.util.regex.Pattern;
  * 产线 / 系统 / 工位三级树（M1-01）。
  *
  * - node_level：1 产线、2 系统、3 工位；父级层级必须正好小 1；
- * - 产线码同时是设备/部件编号的产线前缀（NoGenerator 的 scopeCode），只允许 A-Z0-9、长度 2~8；
+ * - 产线码同时是设备/部件编号的产线前缀（NoGenerator 的 scopeCode），必须字母开头、
+ *   仅 A-Z0-9、长度 2~8（评审决策 D5：禁止数字开头，避免与纯数字流水混淆）；
  * - 停用：节点子树下存在未停用设备时禁止停用，提示设备数量；
  * - 本类不含任何 factory_id 条件，隔离由 TenantLineInnerInterceptor 统一注入。
  */
@@ -36,8 +37,8 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class WorkshopService {
 
-    /** 产线码：与前端校验规则保持一致（A-Z0-9，2~8 位） */
-    public static final String LINE_CODE_REGEX = "^[A-Z0-9]{2,8}$";
+    /** 产线码：与前端校验规则保持一致（字母开头，A-Z0-9，2~8 位；评审决策 D5） */
+    public static final String LINE_CODE_REGEX = "^[A-Z][A-Z0-9]{1,7}$";
     /** 系统/工位编码：同样只允许大写字母数字与 - _ */
     public static final String NODE_CODE_REGEX = "^[A-Z0-9][A-Z0-9_-]{0,31}$";
 
@@ -261,7 +262,7 @@ public class WorkshopService {
         boolean ok = level == 1 ? LINE_CODE.matcher(code).matches() : NODE_CODE.matcher(code).matches();
         if (!ok) {
             throw new BizException("WORKSHOP_CODE_INVALID", level == 1
-                    ? "产线码只允许大写字母与数字，长度 2~8（如 PK1）"
+                    ? "产线码必须以字母开头，只允许大写字母与数字，长度 2~8（如 PK1）"
                     : "节点编码只允许大写字母、数字、- 和 _，长度不超过 32");
         }
         return code;

@@ -102,6 +102,29 @@ export function deleteRecord(id: number): Promise<void> {
   return http.del<void>(`/fm/records/${id}`)
 }
 
+// ---------------------------------------------------------------- 状态流转（M2-08）
+// 草稿 → 待评审 → 已批准；已退回可再次提交，已批准走修订回到草稿（rev+1）
+
+/** 提交评审：DRAFT/RETURNED → PENDING，提交前跑 SAVE + SUBMIT 校验 */
+export function submitRecord(id: number): Promise<FmRecord> {
+  return http.post<FmRecord>(`/fm/records/${id}/submit`)
+}
+
+/** 批准：PENDING → APPROVED（编制人不能批准自己编制的记录） */
+export function approveRecord(id: number): Promise<FmRecord> {
+  return http.post<FmRecord>(`/fm/records/${id}/approve`)
+}
+
+/** 退回：PENDING → RETURNED，理由必填 */
+export function rejectRecord(id: number, reason: string): Promise<FmRecord> {
+  return http.post<FmRecord>(`/fm/records/${id}/reject`, { reason })
+}
+
+/** 修订：APPROVED → DRAFT（rev+1，置待复核标记） */
+export function reviseRecord(id: number): Promise<FmRecord> {
+  return http.post<FmRecord>(`/fm/records/${id}/revise`)
+}
+
 /** 评分记录（M2-06）：每次打分一条，含评分人、依据与判据版本 */
 export interface FmScore {
   id: number

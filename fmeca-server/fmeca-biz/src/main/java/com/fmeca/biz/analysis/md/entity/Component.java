@@ -23,6 +23,9 @@ public class Component {
 
     private Long equipmentId;
 
+    /** 所属系统（md_system.id），NULL=未挂系统（BOM 拆解） */
+    private Long systemId;
+
     private Long workshopId;
 
     private String cmpCategory;
