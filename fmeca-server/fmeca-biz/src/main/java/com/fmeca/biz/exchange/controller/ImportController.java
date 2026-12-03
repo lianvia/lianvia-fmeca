@@ -4,6 +4,8 @@ import com.fmeca.biz.exchange.service.AbstractSheetImporter;
 import com.fmeca.biz.exchange.service.ComponentSheetImporter;
 import com.fmeca.biz.exchange.service.EquipmentSheetImporter;
 import com.fmeca.biz.exchange.service.FmeaSheetImporter;
+import com.fmeca.biz.exchange.service.RcmSheetImporter;
+import com.fmeca.biz.exchange.service.StrategySheetImporter;
 import com.fmeca.biz.exchange.support.ImportCommitResult;
 import com.fmeca.biz.exchange.support.ImportPreview;
 import com.fmeca.biz.exchange.support.SheetCode;
@@ -30,13 +32,19 @@ public class ImportController {
     private final EquipmentSheetImporter equipmentImporter;
     private final ComponentSheetImporter componentImporter;
     private final FmeaSheetImporter fmeaImporter;
+    private final RcmSheetImporter rcmImporter;
+    private final StrategySheetImporter strategyImporter;
 
     public ImportController(EquipmentSheetImporter equipmentImporter,
                             ComponentSheetImporter componentImporter,
-                            FmeaSheetImporter fmeaImporter) {
+                            FmeaSheetImporter fmeaImporter,
+                            RcmSheetImporter rcmImporter,
+                            StrategySheetImporter strategyImporter) {
         this.equipmentImporter = equipmentImporter;
         this.componentImporter = componentImporter;
         this.fmeaImporter = fmeaImporter;
+        this.rcmImporter = rcmImporter;
+        this.strategyImporter = strategyImporter;
     }
 
     @PostMapping("/import/{sheet}/preview")
@@ -67,7 +75,9 @@ public class ImportController {
         return Result.ok(Map.of(
                 "01E", EquipmentSheetImporter.HEADERS,
                 "01C", ComponentSheetImporter.HEADERS,
-                "02", FmeaSheetImporter.HEADERS));
+                "02", FmeaSheetImporter.HEADERS,
+                "03", RcmSheetImporter.HEADERS,
+                "04", StrategySheetImporter.HEADERS));
     }
 
     private AbstractSheetImporter<?> importer(SheetCode code) {
@@ -75,8 +85,8 @@ public class ImportController {
             case EQUIPMENT -> equipmentImporter;
             case COMPONENT -> componentImporter;
             case FMEA -> fmeaImporter;
-            case RCM, STRATEGY -> throw new com.fmeca.common.exception.BizException(
-                    "IMPORT_SHEET_NOT_READY", code.label() + " 导入将在 M5-02 提供");
+            case RCM -> rcmImporter;
+            case STRATEGY -> strategyImporter;
         };
     }
 }
