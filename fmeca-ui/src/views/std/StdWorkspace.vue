@@ -49,8 +49,7 @@
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="SOP" name="sop">
-        <div class="filters">
+      <el-tab-pane label="SOP" name="sop">        <div class="filters">
           <el-select v-model="selectedPmDocNo" placeholder="选择需 SOP 的保养标准" filterable style="width: 280px">
             <el-option v-for="pm in pmDocs" :key="pm.docNo" :label="`${pm.docNo} ${pm.title}`" :value="pm.docNo" />
           </el-select>
@@ -73,6 +72,18 @@
             </template>
           </el-table-column>
         </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="巡检路线" name="route">
+        <RouteTab />
+      </el-tab-pane>
+
+      <el-tab-pane label="试运行" name="loop">
+        <LoopTab />
+      </el-tab-pane>
+
+      <el-tab-pane label="模板套用" name="tpl">
+        <TplApplyTab />
       </el-tab-pane>
     </el-tabs>
 
@@ -213,8 +224,11 @@ import {
   type StdSopStep
 } from '@/api/std'
 import { session } from '@/session'
+import RouteTab from './RouteTab.vue'
+import LoopTab from './LoopTab.vue'
+import TplApplyTab from './TplApplyTab.vue'
 
-const tab = ref<'docs' | 'sop'>('docs')
+const tab = ref<'docs' | 'sop' | 'route' | 'loop' | 'tpl'>('docs')
 const loading = ref(false)
 const docs = ref<StdDoc[]>([])
 const docTypeFilter = ref('')
