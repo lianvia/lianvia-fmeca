@@ -26,6 +26,8 @@ const props = withDefaults(
     showActions?: boolean
     actionWidth?: number
     actionTitle?: string
+    /** 是否显示首列勾选框（供批量操作使用，默认关闭） */
+    selectable?: boolean
   }>(),
   {
     rowKey: 'id',
@@ -34,7 +36,8 @@ const props = withDefaults(
     emptyText: '暂无数据',
     showActions: false,
     actionWidth: 92,
-    actionTitle: '操作'
+    actionTitle: '操作',
+    selectable: false
   }
 )
 
@@ -43,10 +46,20 @@ const emit = defineEmits<{
   (e: 'cell-change', payload: WideCellChange): void
   (e: 'paste', payload: WidePastePayload): void
   (e: 'cell-click', payload: { row: Record<string, any>; field: string }): void
+  (e: 'selection-change', rows: Record<string, any>[]): void
 }>()
 
 const tableRef = ref<any>(null)
 const wrapperRef = ref<HTMLDivElement>()
+
+function onSelectionChange() {
+  emit('selection-change', (tableRef.value?.getCheckboxRecords?.() ?? []) as Record<string, any>[])
+}
+
+function clearSelection() {
+  tableRef.value?.clearCheckboxRow?.()
+  emit('selection-change', [])
+}
 
 const effectiveUser = computed(
   () => props.userKey || localStorage.getItem('fmeca:userKey') || 'anonymous'
@@ -286,6 +299,7 @@ function resetColumnConfig() {
 defineExpose({
   setErrors: (errors: WideCellError[]) => setErrors(errors),
   clearErrors,
+  clearSelection,
   closeEdit,
   resetColumnConfig,
   getColumnStates: () => states.value.map((s) => ({ ...s }))
@@ -349,7 +363,10 @@ defineExpose({
         @cell-click="onCellClick"
         @edit-closed="onEditClosed"
         @resizable-change="onResizableChange"
+        @checkbox-change="onSelectionChange"
+        @checkbox-all="onSelectionChange"
       >
+        <vxe-column v-if="props.selectable" type="checkbox" width="44" fixed="left" />
         <vxe-column
           v-for="col in visibleColumns"
           :key="col.field"

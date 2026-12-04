@@ -26,6 +26,7 @@ import {
   type FmScore
 } from '@/api/fm'
 import { activeVersion, listCriteria, type SodCriteria } from '@/api/sod'
+import { createRcmFromFm, listRcm } from '@/api/rcm'
 import ScorePanel from '@/components/ScorePanel/ScorePanel.vue'
 import type { ApiError } from '@/api/http'
 import {
@@ -59,6 +60,9 @@ const rows = ref<Row[]>([])
 const dirty = reactive(new Set<string | number>())
 const saving = ref(false)
 const loading = ref(false)
+/** 批量转 RCM：当前勾选的 FMEA 行 */
+const selectedRows = ref<Row[]>([])
+const rcmBusy = ref(false)
 const equipmentList = ref<Equipment[]>([])
 const equipmentLoading = ref(false)
 const equipmentId = ref<number | null>(null)
@@ -266,6 +270,8 @@ async function selectEquipment(equipmentIdValue: number) {
   loadedEquipmentId.value = equipmentIdValue
   dirty.clear()
   tableRef.value?.clearErrors()
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
   loading.value = true
   try {
     const [records, componentList] = await Promise.all([
@@ -615,8 +621,71 @@ async function saveAll() {
   }
 }
 
-function batchToRcm() {
-  // M3 实现：按选中 FMEA 生成 RCM 决策
+/**
+ * 批量转 RCM：勾选的 FMEA 行逐条生成 RCM 决策草稿。
+ * 后端 createFromFm 负责带出功能/标准、失效模式快照并做去重（RCM_ALREADY_EXISTS）；
+ * 前端只跳过未保存行与已转换行，最后汇总成功/跳过/失败。
+ */
+async function batchToRcm() {
+  if (rcmBusy.value) return
+  const validIds = new Set(rows.value.map((row) => row.id))
+  const targets = selectedRows.value.filter((row) => validIds.has(row.id))
+  if (targets.length === 0) {
+    ElMessage.warning('请先勾选要转换的 FMEA 行（表格最左侧勾选框）')
+    return
+  }
+  const unsaved = targets.filter(isNew)
+  const dirtyRows = targets.filter((row) => !isNew(row) && dirty.has(row.id))
+  const ready = targets.filter((row) => !isNew(row) && !dirty.has(row.id))
+  if (ready.length === 0) {
+    ElMessage.warning(`${targets.length} 行均不可转换：请先保存新增行和未保存的修改`)
+    return
+  }
+
+  rcmBusy.value = true
+  let created = 0
+  let skipped = unsaved.length + dirtyRows.length
+  const failures: string[] = []
+  try {
+    const existing = await listRcm(equipmentId.value ?? undefined)
+    const converted = new Set(existing.map((item) => Number(item.fmId)))
+    for (const row of ready) {
+      const id = Number(row.id)
+      if (converted.has(id)) {
+        skipped += 1
+        continue
+      }
+      try {
+        await createRcmFromFm(id)
+        converted.add(id)
+        created += 1
+      } catch (error) {
+        const err = error as ApiError
+        if (err.code === 'RCM_ALREADY_EXISTS') {
+          skipped += 1
+        } else {
+          failures.push(`${rowTitle(row)}：${err.message || '转换失败'}`)
+        }
+      }
+    }
+  } catch (error) {
+    ElMessage.error(`查询已有 RCM 失败，未执行转换：${(error as ApiError).message || '未知错误'}`)
+    return
+  } finally {
+    rcmBusy.value = false
+  }
+
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
+  const parts = [`已生成 ${created} 条 RCM 草稿`]
+  if (skipped > 0) parts.push(`跳过 ${skipped} 条（已转换或未保存）`)
+  if (failures.length > 0) parts.push(`失败 ${failures.length} 条：${failures[0]}`)
+  const tail = '请到「RCM 决策」完善 7 步向导并一键完成'
+  if (failures.length > 0) {
+    ElMessage.warning(`${parts.join('；')}。${tail}`)
+  } else {
+    ElMessage.success(`${parts.join('；')}。${tail}`)
+  }
 }
 
 // ---------------------------------------------------------------- 状态流转（M2-08）
@@ -796,10 +865,10 @@ async function batchSubmit() {
         <el-button size="small" type="success" plain :loading="statusBusy" @click="batchSubmit">
           一键完成
         </el-button>
-        <el-tooltip content="M3 实现：按选中 FMEA 生成 RCM 决策，自动带出功能/失效模式/影响" placement="top">
-          <span class="fmea__disabled-wrap">
-            <el-button size="small" disabled @click="batchToRcm">批量转 RCM</el-button>
-          </span>
+        <el-tooltip content="勾选 FMEA 行后生成 RCM 决策草稿，自动带出功能/失效模式快照；已转换的行自动跳过" placement="top">
+          <el-button size="small" type="primary" plain :loading="rcmBusy" @click="batchToRcm">
+            批量转 RCM<span v-if="selectedRows.length">（{{ selectedRows.length }}）</span>
+          </el-button>
         </el-tooltip>
         <el-button size="small" type="primary" :loading="saving" @click="saveAll">保存</el-button>
       </div>
@@ -823,9 +892,11 @@ async function batchSubmit() {
         :columns="columns"
         :data="rows"
         show-actions
+        selectable
         :action-width="110"
         action-title="操作"
         empty-text="该设备暂无 FMEA 记录：点“新增行”开始录入，或先从设备/部件台账建立基础数据"
+        @selection-change="(rows: Record<string, any>[]) => (selectedRows = rows as Row[])"
         @cell-click="onTableCellClick"
         @cell-change="onCellChange"
         @paste="onPaste"
@@ -912,10 +983,6 @@ async function batchSubmit() {
   align-items: center;
   gap: 8px;
   margin-left: auto;
-}
-
-.fmea__disabled-wrap {
-  display: inline-flex;
 }
 
 .fmea__alert {
