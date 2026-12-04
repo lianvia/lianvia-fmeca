@@ -111,6 +111,11 @@ export function submitStdDoc(id: number): Promise<StdDoc> {
   return http.post<StdDoc>(`/std/docs/${id}/submit`)
 }
 
+/** 一键完成标准（M7）：草稿 → 已发布，跳过 PENDING 与发布批次 */
+export function finishStdDoc(id: number): Promise<StdDoc> {
+  return http.post<StdDoc>(`/std/docs/${id}/finish`)
+}
+
 export function rejectStdDoc(id: number, reason: string): Promise<StdDoc> {
   return http.post<StdDoc>(`/std/docs/${id}/reject?reason=${encodeURIComponent(reason)}`)
 }
@@ -166,6 +171,11 @@ export function updateSopStep(sopId: number, stepNo: number, body: Partial<StdSo
 
 export function deleteSopStep(sopId: number, stepNo: number): Promise<void> {
   return http.del<void>(`/std/sop/${sopId}/steps/${stepNo}`)
+}
+
+/** 一键完成 SOP（M7）：草稿 → 已发布，跳过 PENDING */
+export function finishSop(sopId: number): Promise<StdSop> {
+  return http.post<StdSop>(`/std/sop/${sopId}/finish`)
 }
 
 export function submitSop(sopId: number): Promise<StdSop> {

@@ -77,6 +77,11 @@ export function editRoute(id: number): Promise<PtRoute> {
   return http.post<PtRoute>(`/route/${id}/edit`)
 }
 
+/** 一键完成路线（M7）：草稿 → 已发布，跳过 PENDING，仍生成快照 */
+export function finishRoute(id: number): Promise<PtRoute> {
+  return http.post<PtRoute>(`/route/${id}/finish`)
+}
+
 export function approveRoute(id: number, approverId?: number): Promise<PtRoute> {
   const q = approverId ? `?approverId=${approverId}` : ''
   return http.post<PtRoute>(`/route/${id}/approve${q}`)

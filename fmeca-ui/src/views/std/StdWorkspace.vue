@@ -3,7 +3,7 @@
     <header class="page-head">
       <div>
         <h2>维护标准</h2>
-        <p class="sub">从已批准策略派生 → 四类正文编排 → 提交评审；已发布版本只能修订，不能直接改。</p>
+        <p class="sub">从已批准策略派生 → 四类正文编排 → 一键完成即生效（自动生成版本快照）；已生效版本只能修订，不能直接改。</p>
       </div>
       <div class="head-actions">
         <el-button type="primary" :icon="Plus" @click="openDerive">从策略派生标准</el-button>
@@ -40,7 +40,7 @@
           <el-table-column label="操作" width="330" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="openDoc(row)">正文（{{ row.count ?? 0 }}）</el-button>
-              <el-button link type="success" size="small" :disabled="!editable(row)" @click="submitDoc(row)">提交</el-button>
+              <el-button link type="success" size="small" :disabled="!editable(row)" @click="finishDoc(row)">一键完成</el-button>
               <el-button link type="warning" size="small" :disabled="row.status !== 'PENDING'" @click="rejectDoc(row)">退回</el-button>
               <el-button link size="small" :disabled="row.status !== 'PUBLISHED'" @click="reviseDoc(row)">修订</el-button>
               <el-button link type="danger" size="small" :disabled="row.status !== 'PUBLISHED'" @click="obsoleteDoc(row)">作废</el-button>
@@ -68,7 +68,7 @@
           <el-table-column label="操作" width="220">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="openSop(row)">步骤（{{ row.stepCount ?? 0 }}）</el-button>
-              <el-button link type="success" size="small" :disabled="!editable(row)" @click="submitSopRow(row)">提交</el-button>
+              <el-button link type="success" size="small" :disabled="!editable(row)" @click="finishSopRow(row)">一键完成</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -139,7 +139,7 @@
 
     <!-- 派生标准 -->
     <el-dialog v-model="deriveDialog" title="从已批准策略派生标准" width="680px">
-      <el-alert type="info" :closable="false" show-icon title="派生后为标准草稿，需补齐可执行性字段并提交评审；已发布标准不受影响。" />
+      <el-alert type="info" :closable="false" show-icon title="派生后为标准草稿，需补齐可执行性字段后一键完成（自动锁定版本快照）；已发布标准不受影响。" />
       <el-table :data="strategies" size="small" style="margin-top: 12px" highlight-current-row @current-change="pickStrategy">
         <el-table-column prop="stNo" label="策略" width="100" />
         <el-table-column prop="taskName" label="任务" min-width="160" />
@@ -215,8 +215,8 @@ import {
   reviseStdDoc,
   saveStdItem,
   stdItems,
-  submitSop,
-  submitStdDoc,
+  finishSop,
+  finishStdDoc,
   updateSopStep,
   type StdDoc,
   type StdItem,
@@ -337,10 +337,10 @@ async function removeRow(row: StdItem) {
   await loadDocs()
 }
 
-async function submitDoc(doc: StdDoc) {
+async function finishDoc(doc: StdDoc) {
   try {
-    await submitStdDoc(doc.id)
-    ElMessage.success('已提交评审')
+    await finishStdDoc(doc.id)
+    ElMessage.success('标准已生效（版本快照已锁定）')
     await loadDocs()
   } catch (e: any) {
     showValidation(e)
@@ -461,10 +461,10 @@ async function removeSopStep(row: StdSopStep) {
   await loadSops()
 }
 
-async function submitSopRow(row: StdSop) {
+async function finishSopRow(row: StdSop) {
   try {
-    await submitSop(row.id)
-    ElMessage.success('SOP 已提交评审')
+    await finishSop(row.id)
+    ElMessage.success('SOP 已完成并生效')
     await loadSops()
   } catch (e: any) {
     showValidation(e)

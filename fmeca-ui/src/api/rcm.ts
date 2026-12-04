@@ -110,6 +110,11 @@ export function submitRcm(id: number): Promise<RcmDecision> {
   return http.post<RcmDecision>(`/rcm/decisions/${id}/submit`)
 }
 
+/** 一键完成（M7）：跳过 PENDING，仍跑 7 步完整性校验 */
+export function finishRcm(id: number): Promise<RcmDecision> {
+  return http.post<RcmDecision>(`/rcm/decisions/${id}/finish`)
+}
+
 export function approveRcm(id: number): Promise<RcmDecision> {
   return http.post<RcmDecision>(`/rcm/decisions/${id}/approve`)
 }
@@ -235,6 +240,11 @@ export function strategyCycleHistory(id: number): Promise<StrategyCycleHist[]> {
 
 export function submitStrategy(id: number): Promise<RcmStrategy> {
   return http.post<RcmStrategy>(`/rcm/strategies/${id}/submit`)
+}
+
+/** 一键完成策略（M7）：跳过 PENDING，仍跑周期依据校验 */
+export function finishStrategy(id: number): Promise<RcmStrategy> {
+  return http.post<RcmStrategy>(`/rcm/strategies/${id}/finish`)
 }
 
 export function approveStrategy(id: number): Promise<RcmStrategy> {

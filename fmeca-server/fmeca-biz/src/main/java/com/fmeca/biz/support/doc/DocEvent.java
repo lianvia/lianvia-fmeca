@@ -15,5 +15,7 @@ public enum DocEvent {
     /** 编辑退回件：RETURNED → DRAFT */
     EDIT,
     /** 停用：APPROVED → DISABLED */
-    DISABLE
+    DISABLE,
+    /** 一键完成（M7 简易工具）：DRAFT/RETURNED → APPROVED，跳过 PENDING 中间态 */
+    FINISH
 }

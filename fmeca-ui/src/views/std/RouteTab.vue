@@ -23,7 +23,7 @@
       <el-table-column label="操作" width="360" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="openEdit(row)">编排（{{ row.itemCount }}）</el-button>
-          <el-button link type="success" size="small" :disabled="!editable(row)" @click="doSubmit(row)">提交</el-button>
+          <el-button link type="success" size="small" :disabled="!editable(row)" @click="doFinish(row)">一键完成</el-button>
           <el-button link type="warning" size="small" :disabled="row.status !== 'PENDING'" @click="doReject(row)">退回</el-button>
           <el-button link type="success" size="small" :disabled="row.status !== 'PENDING'" @click="doApprove(row)">发布</el-button>
           <el-button link size="small" :disabled="row.status !== 'PUBLISHED'" @click="doRevise(row)">修订</el-button>
@@ -112,9 +112,9 @@ import { pageEquipment } from '@/api/md'
 import { listStdDocs, type StdDoc } from '@/api/std'
 import type { Equipment } from '@/api/md'
 import {
-  addRouteItem, approveRoute, createRoute, listRoutes, moveRouteItem,
+  addRouteItem, approveRoute, createRoute, finishRoute, listRoutes, moveRouteItem,
   obsoleteRoute, rejectRoute, removeRouteItem, reviseRoute, routeDetail,
-  submitRoute, updateRouteHead, type PtRoute, type PtRouteItem,
+  updateRouteHead, type PtRoute, type PtRouteItem,
 } from '@/api/route'
 
 const STATUS_TEXT: Record<string, string> = {
@@ -237,14 +237,14 @@ async function doRemoveItem(row: PtRouteItem) {
   await load()
 }
 
-async function doSubmit(route: PtRoute) {
+async function doFinish(route: PtRoute) {
   try {
-    await submitRoute(route.id)
-    ElMessage.success('已提交评审')
+    await finishRoute(route.id)
+    ElMessage.success('路线已完成并生效（快照已锁定）')
     await load()
     if (current.value?.id === route.id) current.value = await routeDetail(route.id).then((d) => d.route)
   } catch (e: any) {
-    ElMessage.error(e?.message ?? '提交失败')
+    ElMessage.error(e?.message ?? '完成失败')
   }
 }
 

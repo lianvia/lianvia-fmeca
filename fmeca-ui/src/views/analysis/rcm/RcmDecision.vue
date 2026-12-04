@@ -40,7 +40,7 @@
       <el-table-column label="操作" width="300" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" link :disabled="!rowEditable(row)" @click="openWizard(row)">决策向导 ▸</el-button>
-          <el-button size="small" type="success" link :disabled="!rowEditable(row)" @click="doSubmit(row)">提交</el-button>
+          <el-button size="small" type="success" link :disabled="!rowEditable(row)" @click="doFinish(row)">一键完成</el-button>
           <el-button size="small" type="warning" link :disabled="row.status !== 'PENDING'" @click="doApprove(row)">批准</el-button>
           <el-button size="small" type="danger" link :disabled="row.status !== 'PENDING'" @click="doReject(row)">退回</el-button>
           <el-button size="small" link @click="openStrategies(row)">策略（{{ strategyCounts[row.id] ?? 0 }}）</el-button>
@@ -185,7 +185,7 @@
           <template #default="{ row }">
             <el-button size="small" link type="primary" :disabled="!stEditable(row)" @click="openStEdit(row)">编辑</el-button>
             <el-button size="small" link type="warning" :disabled="!stEditable(row)" @click="openCycle(row)">调周期</el-button>
-            <el-button size="small" link type="success" :disabled="!stEditable(row)" @click="stSubmit(row)">提交</el-button>
+            <el-button size="small" link type="success" :disabled="!stEditable(row)" @click="stFinish(row)">一键完成</el-button>
             <el-button size="small" link :disabled="row.status !== 'PENDING'" @click="stApprove(row)">批准</el-button>
             <el-button size="small" link type="danger" :disabled="row.status !== 'PENDING'" @click="stReject(row)">退回</el-button>
             <el-button size="small" link @click="openHist(row)">留痕</el-button>
@@ -313,7 +313,7 @@ import {
   approveRcm, approveStrategy, adjustStrategyCycle, CONSEQUENCE_OPTIONS, createStrategyFromRcm,
   CYCLE_UNIT_OPTIONS, getRcm, listRcm, listStrategy, METER_UNITS, RCM_STRATEGY_OPTIONS,
   rejectRcm, rejectStrategy, saveRcmStep, strategyCycleHistory, STRATEGY_STATUS_TEXT,
-  submitRcm, submitStrategy, TASK_TYPE_OPTIONS, traceRcm, updateStrategy, YNTBC_OPTIONS, YNVFY_OPTIONS,
+  finishRcm, finishStrategy, TASK_TYPE_OPTIONS, traceRcm, updateStrategy, YNTBC_OPTIONS, YNVFY_OPTIONS,
   type RcmDecision, type RcmStrategy, type RcmTraceView, type StrategyCycleHist
 } from '@/api/rcm'
 
@@ -446,15 +446,15 @@ async function saveStep() {
   }
 }
 
-async function doSubmit(row: RcmDecision) {
+async function doFinish(row: RcmDecision) {
   try {
-    await ElMessageBox.confirm(`确认提交 ${row.rcmNo} 进入评审？提交时将执行 7 步完整性与方法纪律校验。`, '提交评审')
+    await ElMessageBox.confirm(`确认完成 ${row.rcmNo}？将执行 7 步完整性与方法纪律校验，通过后直接批准生效。`, '一键完成')
   } catch {
     return
   }
   try {
-    const updated = await submitRcm(row.id)
-    ElMessage.success(`${row.rcmNo} 已提交评审`)
+    const updated = await finishRcm(row.id)
+    ElMessage.success(`${row.rcmNo} 已完成并批准`)
     Object.assign(row, updated)
   } catch (error) {
     notifyError(error)
@@ -555,10 +555,10 @@ async function openHist(row: RcmStrategy) {
   histDlg.visible = true
 }
 
-async function stSubmit(row: RcmStrategy) {
+async function stFinish(row: RcmStrategy) {
   try {
-    Object.assign(row, await submitStrategy(row.id))
-    ElMessage.success(`${row.stNo} 已提交评审`)
+    Object.assign(row, await finishStrategy(row.id))
+    ElMessage.success(`${row.stNo} 已完成并生效`)
   } catch (error) {
     notifyError(error)
   }

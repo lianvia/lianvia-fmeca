@@ -57,6 +57,12 @@ public class StdSopController {
         return Result.ok(null);
     }
 
+    /** 一键完成（M7）：草稿 → 已发布，跳过 PENDING */
+    @PostMapping("/{id}/finish")
+    public Result<StdSop> finish(@PathVariable Long id) {
+        return Result.ok(sopService.finish(id));
+    }
+
     @PostMapping("/{id}/submit")
     public Result<StdSop> submit(@PathVariable Long id) {
         return Result.ok(sopService.submit(id));

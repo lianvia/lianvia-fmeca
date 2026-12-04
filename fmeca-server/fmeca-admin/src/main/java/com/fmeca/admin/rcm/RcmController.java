@@ -54,6 +54,12 @@ public class RcmController {
         return Result.ok(rcmDecisionService.submit(id));
     }
 
+    /** 一键完成（跳过 PENDING，仍跑全部校验） */
+    @PostMapping("/decisions/{id}/finish")
+    public Result<RcmDecision> finish(@PathVariable Long id) {
+        return Result.ok(rcmDecisionService.finish(id));
+    }
+
     /** 批准 */
     @PostMapping("/decisions/{id}/approve")
     public Result<RcmDecision> approve(@PathVariable Long id) {
@@ -115,6 +121,12 @@ public class RcmController {
     @PostMapping("/strategies/{id}/submit")
     public Result<RcmStrategy> submitStrategy(@PathVariable Long id) {
         return Result.ok(rcmStrategyService.submit(id));
+    }
+
+    /** 一键完成策略（跳过 PENDING，仍跑全部校验） */
+    @PostMapping("/strategies/{id}/finish")
+    public Result<RcmStrategy> finishStrategy(@PathVariable Long id) {
+        return Result.ok(rcmStrategyService.finish(id));
     }
 
     /** 批准策略 */

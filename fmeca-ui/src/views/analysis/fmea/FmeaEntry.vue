@@ -19,6 +19,7 @@ import {
   rejectRecord,
   reviseRecord,
   scoreCounts,
+  finishRecord,
   submitRecord,
   updateRecord,
   type FmRecord,
@@ -629,11 +630,11 @@ function statusText(status?: string): string {
 }
 
 /** 当前状态可执行的状态动作（空数组 = 无可执行动作） */
-function statusActions(status: unknown): { cmd: 'submit' | 'approve' | 'reject' | 'revise'; label: string }[] {
+function statusActions(status: unknown): { cmd: 'finish' | 'submit' | 'approve' | 'reject' | 'revise'; label: string }[] {
   switch (String(status ?? '')) {
     case 'DRAFT':
     case 'RETURNED':
-      return [{ cmd: 'submit', label: '提交评审' }]
+      return [{ cmd: 'finish', label: '一键完成' }]
     case 'PENDING':
       return [
         { cmd: 'approve', label: '批准' },
@@ -646,7 +647,7 @@ function statusActions(status: unknown): { cmd: 'submit' | 'approve' | 'reject' 
   }
 }
 
-type StatusCmd = 'submit' | 'approve' | 'reject' | 'revise'
+type StatusCmd = 'finish' | 'submit' | 'approve' | 'reject' | 'revise'
 
 async function replaceRow(row: Row, updated: FmRecord) {
   const index = rows.value.findIndex((item) => item === row)
@@ -682,9 +683,11 @@ async function changeStatus(row: Row, action: StatusCmd) {
   statusBusy.value = true
   try {
     const updated =
-      action === 'submit'
-        ? await submitRecord(Number(row.id))
-        : action === 'approve'
+      action === 'finish'
+        ? await finishRecord(Number(row.id))
+        : action === 'submit'
+          ? await submitRecord(Number(row.id))
+          : action === 'approve'
           ? await approveRecord(Number(row.id))
           : action === 'reject'
             ? await rejectRecord(Number(row.id), reason)
@@ -698,8 +701,8 @@ async function changeStatus(row: Row, action: StatusCmd) {
       )
     } else {
       await replaceRow(row, updated)
-      const verb = { submit: '提交评审', approve: '批准', reject: '退回', revise: '修订' }[action]
-      ElMessage.success(`${rowTitle(row)} 已${verb}，当前状态：${statusText(updated.status)}`)
+      const verb = { finish: '完成', submit: '提交评审', approve: '批准', reject: '退回', revise: '修订' } as const
+      ElMessage.success(`${rowTitle(row)} 已${verb[action]}，当前状态：${statusText(updated.status)}`)
     }
   } catch (error) {
     const err = error as ApiError
@@ -721,13 +724,13 @@ async function changeStatus(row: Row, action: StatusCmd) {
   }
 }
 
-/** 批量提交评审：所有可提交（草稿/退回）的已保存行，逐条提交并汇总结果 */
+/** 批量一键完成（M7）：所有草稿/退回的已保存行，逐条完成并汇总结果 */
 async function batchSubmit() {
   const targets = rows.value.filter(
-    (row) => !isNew(row) && !dirty.has(row.id) && statusActions(row.status).some((item) => item.cmd === 'submit')
+    (row) => !isNew(row) && !dirty.has(row.id) && statusActions(row.status).some((item) => item.cmd === 'finish')
   )
   if (targets.length === 0) {
-    ElMessage.info('当前没有可提交的草稿或退回记录（未保存的行请先保存）')
+    ElMessage.info('当前没有可完成的草稿或退回记录（未保存的行请先保存）')
     return
   }
   statusBusy.value = true
@@ -736,7 +739,7 @@ async function batchSubmit() {
   try {
     for (const row of targets) {
       try {
-        const updated = await submitRecord(Number(row.id))
+        const updated = await finishRecord(Number(row.id))
         await replaceRow(row, updated)
         succeeded += 1
       } catch (error) {
@@ -752,11 +755,11 @@ async function batchSubmit() {
     statusBusy.value = false
   }
   if (failures.length === 0) {
-    ElMessage.success(`已提交 ${succeeded} 条 FMEA 进入待评审`)
+    ElMessage.success(`已完成 ${succeeded} 条 FMEA（直接生效）`)
   } else if (succeeded > 0) {
-    ElMessage.warning(`提交完成：成功 ${succeeded} 条，失败 ${failures.length} 条。${failures[0]}`)
+    ElMessage.warning(`完成：成功 ${succeeded} 条，失败 ${failures.length} 条。${failures[0]}`)
   } else {
-    ElMessage.error(failures[0] ?? '提交失败')
+    ElMessage.error(failures[0] ?? '完成失败')
   }
 }
 </script>
@@ -791,7 +794,7 @@ async function batchSubmit() {
         <el-button size="small" @click="refresh">刷新</el-button>
         <el-button size="small" @click="addRow">新增行</el-button>
         <el-button size="small" type="success" plain :loading="statusBusy" @click="batchSubmit">
-          提交评审
+          一键完成
         </el-button>
         <el-tooltip content="M3 实现：按选中 FMEA 生成 RCM 决策，自动带出功能/失效模式/影响" placement="top">
           <span class="fmea__disabled-wrap">

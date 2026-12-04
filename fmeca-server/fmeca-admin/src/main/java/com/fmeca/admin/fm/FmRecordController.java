@@ -108,6 +108,11 @@ public class FmRecordController {
     }
 
     /** 批准：PENDING → APPROVED，编制人不能批准自己编制的记录 */
+    @PostMapping("/{id}/finish")
+    public Result<FmRecord> finish(@PathVariable Long id) {
+        return Result.ok(fmRecordService.finish(id));
+    }
+
     @PostMapping("/{id}/approve")
     public Result<FmRecord> approve(@PathVariable Long id) {
         return Result.ok(fmRecordService.approve(id));

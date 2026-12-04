@@ -286,6 +286,24 @@ public class FmRecordService {
         return fmRecordMapper.selectById(id);
     }
 
+    /**
+     * 一键完成（M7 简易工具）：DRAFT/RETURNED → APPROVED，跳过 PENDING 中间态。
+     * 校验器与 SUBMIT 完全一致；允许编制人即完成人（无岗位分离）。
+     */
+    @Audit(bizType = "FM", action = "FINISH", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public FmRecord finish(Long id) {
+        FmRecord fm = get(id);
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(fm.getStatus()), DocEvent.FINISH);
+        validateSubmit(fm);
+        AuditContext.snapshotBefore(fm);
+        AuditContext.bizNo(fm.getFmNo());
+        fm.setStatus(target.name());
+        fm.setReviewRequired(0);
+        fmRecordMapper.updateById(fm);
+        return fmRecordMapper.selectById(id);
+    }
+
     /** 批准：仅 PENDING；编制人不能批准自己编制的记录（同一人切换角色也拦截） */
     @Audit(bizType = "FM", action = "APPROVE", bizIdParam = "id")
     @Transactional(rollbackFor = Exception.class)

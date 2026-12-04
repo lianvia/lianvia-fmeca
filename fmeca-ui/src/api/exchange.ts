@@ -152,10 +152,6 @@ export function downloadStdCard(equipmentId: number, types: string, filename: st
   return downloadExport(`/std/export/card?equipmentId=${equipmentId}&types=${types}`, filename)
 }
 
-export function downloadReleasePackage(batchId: number, filename: string): Promise<void> {
-  return downloadExport(`/release/export/${batchId}`, filename)
-}
-
 export function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

@@ -10,12 +10,8 @@ import com.fmeca.biz.analysis.rcm.entity.RcmDecision;
 import com.fmeca.biz.analysis.rcm.entity.RcmStrategy;
 import com.fmeca.biz.analysis.rcm.mapper.RcmDecisionMapper;
 import com.fmeca.biz.analysis.rcm.mapper.RcmStrategyMapper;
-import com.fmeca.biz.release.entity.*;
-import com.fmeca.biz.release.mapper.WfApprovalMapper;
-import com.fmeca.biz.release.mapper.WfCheckItemMapper;
+import com.fmeca.biz.release.entity.WfIssue;
 import com.fmeca.biz.release.mapper.WfIssueMapper;
-import com.fmeca.biz.release.mapper.WfReleaseDocMapper;
-import com.fmeca.biz.release.service.ReleasePublisher;
 import com.fmeca.biz.standard.entity.*;
 import com.fmeca.biz.standard.mapper.*;
 import com.fmeca.biz.standard.support.StdDocEvent;
@@ -47,7 +43,7 @@ import java.util.Map;
  */
 @Service
 @RequiredArgsConstructor
-public class StdPublishService implements ReleasePublisher {
+public class StdPublishService {
 
     private static final String CRITERIA_VERSION = "SOD-1.0";   // D2：一期仅全局判据库
     private static final String THRESHOLD_VERSION = "1.0";
@@ -60,9 +56,6 @@ public class StdPublishService implements ReleasePublisher {
     private final StdSopMapper sopMapper;
     private final StdSopStepMapper sopStepMapper;
     private final StdSnapshotMapper snapshotMapper;
-    private final WfReleaseDocMapper releaseDocMapper;
-    private final WfApprovalMapper approvalMapper;
-    private final WfCheckItemMapper checkMapper;
     private final WfIssueMapper issueMapper;
     private final FmRecordMapper fmMapper;
     private final RcmDecisionMapper rcmMapper;
@@ -71,45 +64,43 @@ public class StdPublishService implements ReleasePublisher {
     private final ObjectMapper objectMapper;
     private final RouteService routeService;
 
-    @Override
-    @Audit(bizType = "STD", action = "PUBLISH")
+    /**
+     * 一键完成（M7 简易工具）：DRAFT/RETURNED → PUBLISHED，跳过 PENDING 与发布批次。
+     * 冻结快照仍生成（release_batch_id=0 表示非批次发布），版本可信能力保留。
+     */
+    @Audit(bizType = "STD", action = "FINISH")
     @Transactional(rollbackFor = Exception.class)
-    public void publish(Long batchId, Long approverId) {
-        for (WfReleaseDoc link : releaseDocMapper.selectList(new LambdaQueryWrapper<WfReleaseDoc>()
-                .eq(WfReleaseDoc::getBatchId, batchId))) {
-            StdDoc doc = docMapper.selectOne(new LambdaQueryWrapper<StdDoc>()
-                    .eq(StdDoc::getDocNo, link.getDocNo()));
-            if (doc == null) throw new BizException("STD_NOT_FOUND", "标准文档不存在：" + link.getDocNo());
-            if (!StdDocStatus.PENDING.name().equals(doc.getStatus())) {
-                throw new BizException("STD_NOT_PENDING", "仅待评审标准可发布：" + doc.getDocNo());
-            }
-            LocalDate effective = LocalDate.now();
-            StdSnapshot snap = freeze(doc, batchId, approverId, effective);
-            AuditContext.bizNo(doc.getDocNo());
+    public StdDoc finish(Long docId) {
+        StdDoc doc = docMapper.selectById(docId);
+        if (doc == null) throw new BizException("STD_NOT_FOUND", "标准文档不存在：" + docId);
+        StdDocStatus target = StdStateMachine.next(
+                StdDocStatus.valueOf(doc.getStatus()), StdDocEvent.FINISH);
+        LocalDate effective = LocalDate.now();
+        StdSnapshot snap = freeze(doc, effective);
+        AuditContext.bizNo(doc.getDocNo());
 
-            doc.setStatus(StdDocStatus.PUBLISHED.name());
-            doc.setEffectiveDate(effective);
-            doc.setReleasedInBatch(batchId);
-            docMapper.updateById(doc);
-            markCurrent(doc.getDocNo(), doc.getCurrentVersion(), "PUBLISHED");
+        doc.setStatus(target.name());
+        doc.setEffectiveDate(effective);
+        doc.setReleasedInBatch(0L);
+        docMapper.updateById(doc);
+        markCurrent(doc.getDocNo(), doc.getCurrentVersion(), "PUBLISHED");
 
-            // 同 doc_no 旧版快照回填替代关系（快照本身不改内容）
-            LocalDateTime now = LocalDateTime.now();
-            for (StdSnapshot old : snapshotMapper.selectList(new LambdaQueryWrapper<StdSnapshot>()
-                    .eq(StdSnapshot::getDocNo, doc.getDocNo())
-                    .ne(StdSnapshot::getVersion, doc.getCurrentVersion())
-                    .isNull(StdSnapshot::getSupersededByVersion))) {
-                old.setSupersededByVersion(doc.getCurrentVersion());
-                old.setSupersededAt(now);
-                snapshotMapper.updateById(old);
-            }
-            link.setSnapshotId(snap.getId());
-            releaseDocMapper.updateById(link);
+        // 同 doc_no 旧版快照回填替代关系（快照本身不改内容）
+        LocalDateTime now = LocalDateTime.now();
+        for (StdSnapshot old : snapshotMapper.selectList(new LambdaQueryWrapper<StdSnapshot>()
+                .eq(StdSnapshot::getDocNo, doc.getDocNo())
+                .ne(StdSnapshot::getVersion, doc.getCurrentVersion())
+                .isNull(StdSnapshot::getSupersededByVersion))) {
+            old.setSupersededByVersion(doc.getCurrentVersion());
+            old.setSupersededAt(now);
+            snapshotMapper.updateById(old);
         }
+        AuditContext.bizNo(doc.getDocNo());
+        return doc;
     }
 
     /** 按 02 §7 组装快照；规范化 JSON（key 排序）后 SHA-256 */
-    private StdSnapshot freeze(StdDoc doc, Long batchId, Long approverId, LocalDate effective) {
+    private StdSnapshot freeze(StdDoc doc, LocalDate effective) {
         Map<String, Object> snap = new LinkedHashMap<>();
         snap.put("schema", "std-snapshot/1.0");
         snap.put("docNo", doc.getDocNo());
@@ -166,24 +157,9 @@ public class StdPublishService implements ReleasePublisher {
         snap.put("refSnapshot", ref);
         snap.put("criteria", Map.of("version", CRITERIA_VERSION));
         snap.put("threshold", Map.of("extreme", 200, "high", 100, "medium", 50, "version", THRESHOLD_VERSION));
-        snap.put("approval", approvalMapper.selectList(new LambdaQueryWrapper<WfApproval>()
-                .eq(WfApproval::getBatchId, batchId)).stream().map(a -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("discipline", a.getDiscipline());
-            m.put("approverId", a.getApproverId());
-            m.put("result", a.getResult());
-            m.put("opinion", a.getOpinion());
-            m.put("at", a.getDecidedAt() == null ? null : a.getDecidedAt().toString());
-            return m;
-        }).toList());
-        snap.put("checks", checkMapper.selectList(new LambdaQueryWrapper<WfCheckItem>()
-                .eq(WfCheckItem::getBatchId, batchId)).stream().map(c -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("no", c.getItemNo());
-            m.put("result", c.getResult());
-            m.put("evidence", c.getEvidence());
-            return m;
-        }).toList());
+        // M7：发布批次/会签/检查项已删除，快照不再含审批与检查记录
+        snap.put("approval", List.of());
+        snap.put("checks", List.of());
 
         // 先按实际存储格式序列化，再反序列化为 Map 做规范化，确保"存储 JSON → 校验"可复现
         String checksum;
@@ -203,8 +179,8 @@ public class StdPublishService implements ReleasePublisher {
         entity.setCriteriaVersion(CRITERIA_VERSION);
         entity.setThresholdVersion(THRESHOLD_VERSION);
         entity.setChecksum(checksum);
-        entity.setReleaseBatchId(batchId);
-        entity.setApprovedBy(approverId == null ? 0L : approverId);
+        entity.setReleaseBatchId(0L);   // 0 = 非批次发布（M7）
+        entity.setApprovedBy(0L);
         entity.setApprovedAt(LocalDateTime.now());
         entity.setEffectiveDate(effective);
         entity.setRev(0); entity.setDeleted(0);

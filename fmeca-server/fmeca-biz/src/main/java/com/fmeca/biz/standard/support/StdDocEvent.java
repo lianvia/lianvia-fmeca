@@ -7,5 +7,7 @@ public enum StdDocEvent {
     EDIT,
     PUBLISH,
     REVISE,
-    OBSOLETE
+    OBSOLETE,
+    /** 一键完成（M7）：DRAFT/RETURNED → PUBLISHED，跳过 PENDING 中间态 */
+    FINISH
 }

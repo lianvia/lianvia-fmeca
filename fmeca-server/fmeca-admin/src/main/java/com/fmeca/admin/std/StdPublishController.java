@@ -18,6 +18,12 @@ public class StdPublishController {
 
     private final StdPublishService publishService;
 
+    /** 一键完成：草稿 → 已发布（跳过 PENDING 与发布批次） */
+    @PostMapping("/docs/{id}/finish")
+    public Result<StdDoc> finish(@PathVariable Long id) {
+        return Result.ok(publishService.finish(id));
+    }
+
     @PostMapping("/docs/{id}/revise")
     public Result<StdDoc> revise(@PathVariable Long id) {
         return Result.ok(publishService.revise(id));

@@ -186,6 +186,29 @@ public class StdSopService {
         return sop;
     }
 
+    /** 一键完成（M7）：DRAFT/RETURNED → PUBLISHED，跳过 PENDING；步骤校验照常 */
+    @Audit(bizType = "SOP", action = "FINISH")
+    @Transactional(rollbackFor = Exception.class)
+    public StdSop finish(Long sopId) {
+        StdSop sop = get(sopId);
+        List<StdSopStep> rows = steps(sopId);
+        if (rows.isEmpty()) {
+            throw new ValidationException(List.of(Violation.block("SopStepRequired", "steps", "SOP 至少 1 步")));
+        }
+        rows.forEach(this::validate);
+        AuditContext.snapshotBefore(sop);
+        AuditContext.bizNo(sop.getDocNo());
+        sop.setStatus(StdStateMachine.next(
+                StdDocStatus.valueOf(sop.getStatus()), StdDocEvent.FINISH).name());
+        sopMapper.updateById(sop);
+        StdDoc doc = docMapper.selectOne(new LambdaQueryWrapper<StdDoc>().eq(StdDoc::getDocNo, sop.getDocNo()));
+        if (doc != null) {
+            doc.setStatus(sop.getStatus());
+            docMapper.updateById(doc);
+        }
+        return sop;
+    }
+
     @Audit(bizType = "SOP", action = "REJECT")
     @Transactional(rollbackFor = Exception.class)
     public StdSop reject(Long sopId, String reason) {

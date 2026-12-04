@@ -189,6 +189,26 @@ public class RcmStrategyService {
         return strategyMapper.selectById(id);
     }
 
+    /**
+     * 一键完成（M7 简易工具）：DRAFT/RETURNED → APPROVED，跳过 PENDING。
+     * 复用 SUBMIT 校验（周期依据/预警窗口）；允许编制人即完成人。
+     */
+    @Audit(bizType = "ST", action = "FINISH", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public RcmStrategy finish(Long id) {
+        RcmStrategy st = get(id);
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(st.getStatus()), DocEvent.FINISH);
+        validateSubmit(st);
+        Long currentUserId = userFacade.currentUserId();
+        AuditContext.snapshotBefore(st);
+        AuditContext.bizNo(st.getStNo());
+        st.setStatus(target.name());
+        st.setApproverId(currentUserId);
+        st.setApproveDate(LocalDate.now());
+        strategyMapper.updateById(st);
+        return strategyMapper.selectById(id);
+    }
+
     /** 批准：仅 PENDING；编制人不能批准自己编制的策略 */
     @Audit(bizType = "ST", action = "APPROVE", bizIdParam = "id")
     @Transactional(rollbackFor = Exception.class)

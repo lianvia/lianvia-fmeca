@@ -289,6 +289,23 @@ public class RouteService {
         return route;
     }
 
+    /** 一键完成（M7）：DRAFT/RETURNED → PUBLISHED，跳过 PENDING；校验与快照照常 */
+    @Audit(bizType = "ROUTE", action = "FINISH")
+    @Transactional(rollbackFor = Exception.class)
+    public PtRoute finish(Long id) {
+        PtRoute route = get(id);
+        AuditContext.snapshotBefore(route);
+        AuditContext.bizNo(route.getDocNo());
+        route.setStatus(StdStateMachine.next(
+                StdDocStatus.valueOf(route.getStatus()), StdDocEvent.FINISH).name());
+        route.setEffectiveDate(LocalDate.now());
+        route.setApproverId(FactoryContext.require());
+        route.setApproveDate(LocalDate.now());
+        routeMapper.updateById(route);
+        freeze(route);
+        return route;
+    }
+
     /** 发布：PENDING → PUBLISHED，生成 docType=ROUTE 快照（body 内嵌 items[]） */
     @Audit(bizType = "ROUTE", action = "PUBLISH", bizIdParam = "id")
     @Transactional(rollbackFor = Exception.class)

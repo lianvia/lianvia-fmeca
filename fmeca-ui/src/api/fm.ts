@@ -110,6 +110,11 @@ export function submitRecord(id: number): Promise<FmRecord> {
   return http.post<FmRecord>(`/fm/records/${id}/submit`)
 }
 
+/** 一键完成（M7）：DRAFT/RETURNED → APPROVED，跳过 PENDING，仍跑全部校验 */
+export function finishRecord(id: number): Promise<FmRecord> {
+  return http.post<FmRecord>(`/fm/records/${id}/finish`)
+}
+
 /** 批准：PENDING → APPROVED（编制人不能批准自己编制的记录） */
 export function approveRecord(id: number): Promise<FmRecord> {
   return http.post<FmRecord>(`/fm/records/${id}/approve`)

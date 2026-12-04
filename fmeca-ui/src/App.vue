@@ -25,7 +25,6 @@ const NAV = [
   { path: '/analysis/fmea', title: 'FMEA 分析', tip: 'FMEA 分析' },
   { path: '/analysis/rcm', title: 'RCM 决策', tip: 'RCM 决策' },
   { path: '/standard', title: '维护标准', tip: '维护标准' },
-  { path: '/release', title: '发布', tip: '发布（次要）' },
   { path: '/data', title: '数据交换', tip: '导入/导出/种子包' }
 ]
 

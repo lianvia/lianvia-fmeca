@@ -44,12 +44,6 @@ const router = createRouter({
       meta: { title: '维护标准' }
     },
     {
-      path: '/release',
-      name: 'ReleaseWorkspace',
-      component: () => import('@/views/std/ReleaseWorkspace.vue'),
-      meta: { title: '发布' }
-    },
-    {
       path: '/data',
       name: 'DataExchange',
       component: () => import('@/views/exchange/DataExchange.vue'),

@@ -177,6 +177,31 @@ public class RcmDecisionService {
         return rcmMapper.selectById(id);
     }
 
+    /**
+     * 一键完成（M7 简易工具）：DRAFT/RETURNED → APPROVED，跳过 PENDING。
+     * 复用 7 步完整性与方法纪律校验；允许编制人即完成人。
+     */
+    @Audit(bizType = "RCM", action = "FINISH", bizIdParam = "id")
+    @Transactional(rollbackFor = Exception.class)
+    public RcmDecision finish(Long id) {
+        RcmDecision rcm = get(id);
+        DocStatus target = DocStateMachine.next(DocStatus.valueOf(rcm.getStatus()), DocEvent.FINISH);
+        ValidationResult result = validatorRegistry.validate(
+                ValidatorGroup.SUBMIT, rcm, contextFor(rcm));
+        if (result.blocked()) {
+            throw new ValidationException(result.violations());
+        }
+        Long currentUserId = userFacade.currentUserId();
+        AuditContext.snapshotBefore(rcm);
+        AuditContext.bizNo(rcm.getRcmNo());
+        rcm.setStatus(target.name());
+        rcm.setReviewResult("APPROVED");
+        rcm.setReviewerId(currentUserId);
+        rcm.setReviewDate(LocalDate.now());
+        rcmMapper.updateById(rcm);
+        return rcmMapper.selectById(id);
+    }
+
     /** 批准：仅 PENDING；编制人不能批准自己编制的决策 */
     @Audit(bizType = "RCM", action = "APPROVE", bizIdParam = "id")
     @Transactional(rollbackFor = Exception.class)

@@ -86,6 +86,12 @@ public class RouteController {
     }
 
     /** 发布：生成 docType=ROUTE 快照 */
+    /** 一键完成：草稿 → 已发布（跳过 PENDING，仍生成快照） */
+    @PostMapping("/{id}/finish")
+    public Result<PtRoute> finish(@PathVariable Long id) {
+        return Result.ok(routeService.finish(id));
+    }
+
     @PostMapping("/{id}/approve")
     public Result<PtRoute> approve(@PathVariable Long id,
                                    @RequestParam(required = false) Long approverId) {

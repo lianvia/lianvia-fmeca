@@ -16,6 +16,8 @@ import java.util.Map;
  *   PENDING   + PUBLISH  → PUBLISHED
  *   PUBLISHED + REVISE   → DRAFT（新版本，旧版 is_current=0）
  *   PUBLISHED + OBSOLETE → OBSOLETE
+ *   DRAFT     + FINISH   → PUBLISHED（M7 一键完成，跳过 PENDING）
+ *   RETURNED  + FINISH   → PUBLISHED
  * </pre>
  * 发布由批次门禁通过后驱动；修订期间旧版保持 PUBLISHED 直至新版发布。
  */
@@ -34,7 +36,9 @@ public final class StdStateMachine {
                 new Transition(StdDocStatus.RETURNED, StdDocEvent.EDIT, StdDocStatus.DRAFT),
                 new Transition(StdDocStatus.PENDING, StdDocEvent.PUBLISH, StdDocStatus.PUBLISHED),
                 new Transition(StdDocStatus.PUBLISHED, StdDocEvent.REVISE, StdDocStatus.DRAFT),
-                new Transition(StdDocStatus.PUBLISHED, StdDocEvent.OBSOLETE, StdDocStatus.OBSOLETE)
+                new Transition(StdDocStatus.PUBLISHED, StdDocEvent.OBSOLETE, StdDocStatus.OBSOLETE),
+                new Transition(StdDocStatus.DRAFT, StdDocEvent.FINISH, StdDocStatus.PUBLISHED),
+                new Transition(StdDocStatus.RETURNED, StdDocEvent.FINISH, StdDocStatus.PUBLISHED)
         ).forEach(t -> INDEX.put(key(t.from(), t.event()), t.to()));
     }
 

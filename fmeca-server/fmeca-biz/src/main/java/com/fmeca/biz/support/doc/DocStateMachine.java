@@ -18,6 +18,8 @@ import java.util.Map;
  *   RETURNED + EDIT    → DRAFT
  *   APPROVED + REVISE  → DRAFT
  *   APPROVED + DISABLE → DISABLED
+ *   DRAFT    + FINISH  → APPROVED（M7 一键完成，跳过 PENDING）
+ *   RETURNED + FINISH  → APPROVED
  * </pre>
  */
 public final class DocStateMachine {
@@ -29,7 +31,9 @@ public final class DocStateMachine {
             new Transition(DocStatus.PENDING, DocEvent.REJECT, DocStatus.RETURNED),
             new Transition(DocStatus.RETURNED, DocEvent.EDIT, DocStatus.DRAFT),
             new Transition(DocStatus.APPROVED, DocEvent.REVISE, DocStatus.DRAFT),
-            new Transition(DocStatus.APPROVED, DocEvent.DISABLE, DocStatus.DISABLED)
+            new Transition(DocStatus.APPROVED, DocEvent.DISABLE, DocStatus.DISABLED),
+            new Transition(DocStatus.DRAFT, DocEvent.FINISH, DocStatus.APPROVED),
+            new Transition(DocStatus.RETURNED, DocEvent.FINISH, DocStatus.APPROVED)
     );
 
     private static final Map<String, DocStatus> INDEX = new HashMap<>();

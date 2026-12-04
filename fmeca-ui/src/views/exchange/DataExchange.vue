@@ -129,15 +129,6 @@
             </div>
           </section>
 
-          <section class="exp-card">
-            <h3>发布包（批次归档，含快照校验和）</h3>
-            <div class="exp-bar">
-              <el-input v-model.number="releaseBatchId" placeholder="发布批次 ID" style="width: 160px" />
-              <el-button type="primary" size="small" :disabled="!releaseBatchId" @click="doReleasePkg">
-                导出发布包
-              </el-button>
-            </div>
-          </section>
         </div>
       </el-tab-pane>
 
@@ -212,7 +203,6 @@ import {
   downloadTemplate,
   downloadList,
   downloadStdCard,
-  downloadReleasePackage,
   seedPackExport,
   seedPackPreview,
   seedPackCommit,
@@ -323,7 +313,6 @@ async function doDownloadList(t: (typeof LIST_EXPORTS)[number]) {
 const equipments = ref<Equipment[]>([])
 const cardEquipmentId = ref<number | null>(null)
 const cardTypes = ref<string[]>([])
-const releaseBatchId = ref<number | null>(null)
 
 onMounted(async () => {
   try {
@@ -344,15 +333,6 @@ async function doStdCard() {
   }
 }
 
-async function doReleasePkg() {
-  if (!releaseBatchId.value) return
-  try {
-    await downloadReleasePackage(releaseBatchId.value, `发布包-${releaseBatchId.value}.xlsx`)
-    ElMessage.success('发布包已下载')
-  } catch (e) {
-    ElMessage.error((e as Error).message)
-  }
-}
 
 // ---------- 种子差异包 ----------
 const spExporting = ref(false)
