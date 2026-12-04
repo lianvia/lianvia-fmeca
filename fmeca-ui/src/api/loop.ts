@@ -43,11 +43,13 @@ export const TRIAL_TYPE_TEXT: Record<string, string> = {
 }
 
 export interface TrialStats {
-  total: number
+  stNo: string
+  totalRecords: number
+  executed: number
   hit: number
   notHit: number
-  falseAlarm: number
-  miss: number
+  falseAlarmCount: number
+  missCount: number
   detectRate: string | number | null
   falseAlarmRate: string | number | null
   missRate: string | number | null

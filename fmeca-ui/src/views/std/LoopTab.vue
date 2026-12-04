@@ -9,7 +9,7 @@
             <el-button type="primary" size="small" @click="loadStats">查询</el-button>
           </div>
           <template v-if="stats">
-            <div class="stat-line"><span>记录总数</span><b>{{ stats.total ?? 0 }}</b></div>
+            <div class="stat-line"><span>记录总数</span><b>{{ stats.totalRecords ?? 0 }}</b></div>
             <div class="stat-line"><span>命中 / 未命中</span><b>{{ stats.hit ?? 0 }} / {{ stats.notHit ?? 0 }}</b></div>
             <div class="stat-line"><span>检出率</span><b class="good">{{ stats.detectRate ?? '—' }}{{ stats.detectRate != null ? '%' : '' }}</b></div>
             <div class="stat-line"><span>误报率</span><b class="warn">{{ stats.falseAlarmRate ?? '—' }}{{ stats.falseAlarmRate != null ? '%' : '' }}</b></div>
