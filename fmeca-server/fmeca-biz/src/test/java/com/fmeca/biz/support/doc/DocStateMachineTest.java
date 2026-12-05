@@ -16,7 +16,8 @@ class DocStateMachineTest {
 
     private static final Set<String> LEGAL = Set.of(
             "DRAFT#SUBMIT", "RETURNED#SUBMIT", "PENDING#APPROVE", "PENDING#REJECT",
-            "RETURNED#EDIT", "APPROVED#REVISE", "APPROVED#DISABLE");
+            "RETURNED#EDIT", "APPROVED#REVISE", "APPROVED#DISABLE",
+            "DRAFT#FINISH", "RETURNED#FINISH", "PENDING#FINISH");
 
     @Test
     void legalTransitions() {
@@ -27,6 +28,9 @@ class DocStateMachineTest {
         assertEquals(DocStatus.DRAFT, DocStateMachine.next(DocStatus.RETURNED, DocEvent.EDIT));
         assertEquals(DocStatus.DRAFT, DocStateMachine.next(DocStatus.APPROVED, DocEvent.REVISE));
         assertEquals(DocStatus.DISABLED, DocStateMachine.next(DocStatus.APPROVED, DocEvent.DISABLE));
+        assertEquals(DocStatus.APPROVED, DocStateMachine.next(DocStatus.DRAFT, DocEvent.FINISH));
+        assertEquals(DocStatus.APPROVED, DocStateMachine.next(DocStatus.RETURNED, DocEvent.FINISH));
+        assertEquals(DocStatus.APPROVED, DocStateMachine.next(DocStatus.PENDING, DocEvent.FINISH));
     }
 
     @Test
@@ -39,7 +43,7 @@ class DocStateMachineTest {
         assertTrue(e.getMessage().contains("APPROVE"));
     }
 
-    /** 状态 × 事件 全矩阵：只有 7 条合法组合能通过，其余一律抛非法流转 */
+    /** 状态 × 事件 全矩阵：只有 10 条合法组合能通过，其余一律抛非法流转 */
     @Test
     void fullMatrixOnlyLegalCombinationsPass() {
         int legalHits = 0;

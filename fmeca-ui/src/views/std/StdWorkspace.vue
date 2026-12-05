@@ -40,8 +40,7 @@
           <el-table-column label="操作" width="330" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="openDoc(row)">正文（{{ row.count ?? 0 }}）</el-button>
-              <el-button link type="success" size="small" :disabled="!editable(row)" @click="finishDoc(row)">一键完成</el-button>
-              <el-button link type="warning" size="small" :disabled="row.status !== 'PENDING'" @click="rejectDoc(row)">退回</el-button>
+              <el-button link type="success" size="small" :disabled="!canFinish(row)" @click="finishDoc(row)">一键完成</el-button>
               <el-button link size="small" :disabled="row.status !== 'PUBLISHED'" @click="reviseDoc(row)">修订</el-button>
               <el-button link type="danger" size="small" :disabled="row.status !== 'PUBLISHED'" @click="obsoleteDoc(row)">作废</el-button>
             </template>
@@ -68,7 +67,7 @@
           <el-table-column label="操作" width="220">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="openSop(row)">步骤（{{ row.stepCount ?? 0 }}）</el-button>
-              <el-button link type="success" size="small" :disabled="!editable(row)" @click="finishSopRow(row)">一键完成</el-button>
+              <el-button link type="success" size="small" :disabled="!canFinish(row)" @click="finishSopRow(row)">一键完成</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -214,7 +213,6 @@ import {
   listSop,
   listStdDocs,
   obsoleteStdDoc,
-  rejectStdDoc,
   reviseStdDoc,
   saveStdItem,
   stdItems,
@@ -302,6 +300,10 @@ function statusTag(status: string) {
 
 function editable(doc: StdDoc | StdSop | null) {
   return !!doc && (doc.status === 'DRAFT' || doc.status === 'RETURNED')
+}
+// M7.1：历史待评审标准/SOP 也直接一键完成
+function canFinish(doc: StdDoc | StdSop | null) {
+  return !!doc && (doc.status === 'DRAFT' || doc.status === 'RETURNED' || doc.status === 'PENDING')
 }
 
 async function loadDocs() {
@@ -404,13 +406,6 @@ async function finishDoc(doc: StdDoc) {
   } catch (e: any) {
     showValidation(e)
   }
-}
-
-async function rejectDoc(doc: StdDoc) {
-  const { value } = await ElMessageBox.prompt('退回理由', '退回标准', { inputPattern: /\S+/, inputErrorMessage: '请填写理由' })
-  await rejectStdDoc(doc.id, value)
-  ElMessage.success('已退回')
-  await loadDocs()
 }
 
 async function reviseDoc(doc: StdDoc) {

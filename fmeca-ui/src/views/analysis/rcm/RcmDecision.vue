@@ -40,9 +40,7 @@
       <el-table-column label="操作" width="300" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" link :disabled="!rowEditable(row)" @click="openWizard(row)">决策向导 ▸</el-button>
-          <el-button size="small" type="success" link :disabled="!rowEditable(row)" @click="doFinish(row)">一键完成</el-button>
-          <el-button size="small" type="warning" link :disabled="row.status !== 'PENDING'" @click="doApprove(row)">批准</el-button>
-          <el-button size="small" type="danger" link :disabled="row.status !== 'PENDING'" @click="doReject(row)">退回</el-button>
+          <el-button size="small" type="success" link :disabled="!canFinish(row)" @click="doFinish(row)">一键完成</el-button>
           <el-button size="small" link @click="openStrategies(row)">策略（{{ strategyCounts[row.id] ?? 0 }}）</el-button>
           <el-button size="small" link @click="openTrace(row)">反查</el-button>
         </template>
@@ -185,9 +183,7 @@
           <template #default="{ row }">
             <el-button size="small" link type="primary" :disabled="!stEditable(row)" @click="openStEdit(row)">编辑</el-button>
             <el-button size="small" link type="warning" :disabled="!stEditable(row)" @click="openCycle(row)">调周期</el-button>
-            <el-button size="small" link type="success" :disabled="!stEditable(row)" @click="stFinish(row)">一键完成</el-button>
-            <el-button size="small" link :disabled="row.status !== 'PENDING'" @click="stApprove(row)">批准</el-button>
-            <el-button size="small" link type="danger" :disabled="row.status !== 'PENDING'" @click="stReject(row)">退回</el-button>
+            <el-button size="small" link type="success" :disabled="!stCanFinish(row)" @click="stFinish(row)">一键完成</el-button>
             <el-button size="small" link @click="openHist(row)">留痕</el-button>
           </template>
         </el-table-column>
@@ -313,9 +309,9 @@ import { Refresh } from '@element-plus/icons-vue'
 import { listComponents, pageEquipment, type Component, type Equipment } from '@/api/md'
 import type { ApiError } from '@/api/http'
 import {
-  approveRcm, approveStrategy, adjustStrategyCycle, CONSEQUENCE_OPTIONS, createStrategyFromRcm,
+  adjustStrategyCycle, CONSEQUENCE_OPTIONS, createStrategyFromRcm,
   CYCLE_UNIT_OPTIONS, getRcm, listRcm, listStrategy, METER_UNITS, RCM_STRATEGY_OPTIONS,
-  rejectRcm, rejectStrategy, saveRcmStep, strategyCycleHistory, STRATEGY_STATUS_TEXT,
+  saveRcmStep, strategyCycleHistory, STRATEGY_STATUS_TEXT,
   finishRcm, finishStrategy, TASK_TYPE_OPTIONS, traceRcm, updateStrategy, YNTBC_OPTIONS, YNVFY_OPTIONS,
   type RcmDecision, type RcmStrategy, type RcmTraceView, type StrategyCycleHist
 } from '@/api/rcm'
@@ -430,6 +426,13 @@ function rowEditable(row: RcmDecision): boolean {
 function stEditable(row: RcmStrategy): boolean {
   return row.status === 'DRAFT' || row.status === 'RETURNED'
 }
+// M7.1：历史待评审数据也允许直接一键完成，无需先退回再完成
+function canFinish(row: RcmDecision): boolean {
+  return row.status === 'DRAFT' || row.status === 'RETURNED' || row.status === 'PENDING'
+}
+function stCanFinish(row: RcmStrategy): boolean {
+  return row.status === 'DRAFT' || row.status === 'RETURNED' || row.status === 'PENDING'
+}
 
 function notifyError(error: unknown) {
   const err = error as ApiError
@@ -522,36 +525,6 @@ async function doFinish(row: RcmDecision) {
     const updated = await finishRcm(row.id)
     ElMessage.success(`${row.rcmNo} 已完成并批准`)
     Object.assign(row, updated)
-  } catch (error) {
-    notifyError(error)
-  }
-}
-
-async function doApprove(row: RcmDecision) {
-  try {
-    await ElMessageBox.confirm(`确认批准 ${row.rcmNo}？批准后进入策略执行与标准编制阶段。`, '批准')
-  } catch {
-    return
-  }
-  try {
-    Object.assign(row, await approveRcm(row.id))
-    ElMessage.success(`${row.rcmNo} 已批准`)
-  } catch (error) {
-    notifyError(error)
-  }
-}
-
-async function doReject(row: RcmDecision) {
-  let reason = ''
-  try {
-    const r = await ElMessageBox.prompt('请填写退回理由', `退回 ${row.rcmNo}`, { inputValidator: (v) => (v?.trim() ? true : '理由必填') })
-    reason = r.value.trim()
-  } catch {
-    return
-  }
-  try {
-    Object.assign(row, await rejectRcm(row.id, reason))
-    ElMessage.success(`${row.rcmNo} 已退回`)
   } catch (error) {
     notifyError(error)
   }
@@ -669,36 +642,6 @@ async function stFinish(row: RcmStrategy) {
   try {
     Object.assign(row, await finishStrategy(row.id))
     ElMessage.success(`${row.stNo} 已完成并生效`)
-  } catch (error) {
-    notifyError(error)
-  }
-}
-
-async function stApprove(row: RcmStrategy) {
-  try {
-    await ElMessageBox.confirm(`确认批准策略 ${row.stNo}？`, '批准')
-  } catch {
-    return
-  }
-  try {
-    Object.assign(row, await approveStrategy(row.id))
-    ElMessage.success(`${row.stNo} 已批准`)
-  } catch (error) {
-    notifyError(error)
-  }
-}
-
-async function stReject(row: RcmStrategy) {
-  let reason = ''
-  try {
-    const r = await ElMessageBox.prompt('请填写退回理由', `退回 ${row.stNo}`, { inputValidator: (v) => (v?.trim() ? true : '理由必填') })
-    reason = r.value.trim()
-  } catch {
-    return
-  }
-  try {
-    Object.assign(row, await rejectStrategy(row.id, reason))
-    ElMessage.success(`${row.stNo} 已退回`)
   } catch (error) {
     notifyError(error)
   }

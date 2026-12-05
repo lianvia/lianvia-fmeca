@@ -23,9 +23,7 @@
       <el-table-column label="操作" width="360" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="openEdit(row)">编排（{{ row.itemCount }}）</el-button>
-          <el-button link type="success" size="small" :disabled="!editable(row)" @click="doFinish(row)">一键完成</el-button>
-          <el-button link type="warning" size="small" :disabled="row.status !== 'PENDING'" @click="doReject(row)">退回</el-button>
-          <el-button link type="success" size="small" :disabled="row.status !== 'PENDING'" @click="doApprove(row)">发布</el-button>
+          <el-button link type="success" size="small" :disabled="!canFinish(row)" @click="doFinish(row)">一键完成</el-button>
           <el-button link size="small" :disabled="row.status !== 'PUBLISHED'" @click="doRevise(row)">修订</el-button>
           <el-button link type="danger" size="small" :disabled="row.status !== 'PUBLISHED'" @click="doObsolete(row)">作废</el-button>
         </template>
@@ -112,8 +110,8 @@ import { pageEquipment } from '@/api/md'
 import { listStdDocs, type StdDoc } from '@/api/std'
 import type { Equipment } from '@/api/md'
 import {
-  addRouteItem, approveRoute, createRoute, finishRoute, listRoutes, moveRouteItem,
-  obsoleteRoute, rejectRoute, removeRouteItem, reviseRoute, routeDetail,
+  addRouteItem, createRoute, finishRoute, listRoutes, moveRouteItem,
+  obsoleteRoute, removeRouteItem, reviseRoute, routeDetail,
   updateRouteHead, type PtRoute, type PtRouteItem,
 } from '@/api/route'
 
@@ -147,6 +145,10 @@ function statusTag(status: string) {
 
 function editable(route: PtRoute | null) {
   return !!route && (route.status === 'DRAFT' || route.status === 'RETURNED')
+}
+// M7.1：历史待评审路线也直接一键完成
+function canFinish(route: PtRoute | null) {
+  return !!route && (route.status === 'DRAFT' || route.status === 'RETURNED' || route.status === 'PENDING')
 }
 
 async function load() {
@@ -245,25 +247,6 @@ async function doFinish(route: PtRoute) {
     if (current.value?.id === route.id) current.value = await routeDetail(route.id).then((d) => d.route)
   } catch (e: any) {
     ElMessage.error(e?.message ?? '完成失败')
-  }
-}
-
-async function doReject(route: PtRoute) {
-  const { value } = await ElMessageBox.prompt('退回理由', '退回路线', { inputPattern: /\S+/, inputErrorMessage: '请填写理由' })
-  await rejectRoute(route.id, value)
-  ElMessage.success('已退回')
-  await load()
-}
-
-async function doApprove(route: PtRoute) {
-  await ElMessageBox.confirm(`确认发布 ${route.docNo}？发布后将冻结快照。`, '发布路线', { type: 'warning' })
-  try {
-    await approveRoute(route.id, 1)
-    ElMessage.success('已发布')
-    await load()
-    if (current.value?.id === route.id) current.value = await routeDetail(route.id).then((d) => d.route)
-  } catch (e: any) {
-    ElMessage.error(e?.message ?? '发布失败')
   }
 }
 

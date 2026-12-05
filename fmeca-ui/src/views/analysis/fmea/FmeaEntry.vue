@@ -11,16 +11,13 @@ import type {
 import { session } from '@/session'
 import { listComponents, pageEquipment, type Component, type Equipment } from '@/api/md'
 import {
-  approveRecord,
   createRecord,
   deleteRecord,
   listByEquipment,
   listScores,
-  rejectRecord,
   reviseRecord,
   scoreCounts,
   finishRecord,
-  submitRecord,
   updateRecord,
   type FmRecord,
   type FmScore
@@ -688,9 +685,9 @@ async function batchToRcm() {
   }
 }
 
-// ---------------------------------------------------------------- 状态流转（M2-08）
-// 草稿/退回 → 提交评审 → 待评审 → 批准/退回；已批准 → 修订回草稿。
-// 操作入口：行尾「状态 ▾」下拉 + 工具栏「提交评审」（批量提交草稿与退回件）。
+// ---------------------------------------------------------------- 状态流转（M7.1）
+// 草稿/退回/待评审 → 一键完成 → 已批准；已批准 → 修订回草稿。
+// 历史 PENDING 数据同样可一键完成，不再走批准/退回；操作入口：行尾「状态 ▾」下拉 + 工具栏批量一键完成。
 
 const statusBusy = ref(false)
 
@@ -699,16 +696,12 @@ function statusText(status?: string): string {
 }
 
 /** 当前状态可执行的状态动作（空数组 = 无可执行动作） */
-function statusActions(status: unknown): { cmd: 'finish' | 'submit' | 'approve' | 'reject' | 'revise'; label: string }[] {
+function statusActions(status: unknown): { cmd: 'finish' | 'revise'; label: string }[] {
   switch (String(status ?? '')) {
     case 'DRAFT':
     case 'RETURNED':
-      return [{ cmd: 'finish', label: '一键完成' }]
     case 'PENDING':
-      return [
-        { cmd: 'approve', label: '批准' },
-        { cmd: 'reject', label: '退回' }
-      ]
+      return [{ cmd: 'finish', label: '一键完成' }]
     case 'APPROVED':
       return [{ cmd: 'revise', label: '发起修订' }]
     default:
@@ -716,7 +709,7 @@ function statusActions(status: unknown): { cmd: 'finish' | 'submit' | 'approve' 
   }
 }
 
-type StatusCmd = 'finish' | 'submit' | 'approve' | 'reject' | 'revise'
+type StatusCmd = 'finish' | 'revise'
 
 async function replaceRow(row: Row, updated: FmRecord) {
   const index = rows.value.findIndex((item) => item === row)
@@ -735,32 +728,12 @@ async function changeStatus(row: Row, action: StatusCmd) {
     ElMessage.warning('该行有未保存的修改，请先保存再变更状态')
     return
   }
-  let reason = ''
-  if (action === 'reject') {
-    try {
-      const input = await ElMessageBox.prompt('请输入退回理由（必填，将记录到该条 FMEA）', '退回 FMEA', {
-        confirmButtonText: '确认退回',
-        cancelButtonText: '取消',
-        inputPattern: /\S+/,
-        inputErrorMessage: '退回理由不能为空'
-      })
-      reason = input.value.trim()
-    } catch {
-      return
-    }
-  }
   statusBusy.value = true
   try {
     const updated =
       action === 'finish'
         ? await finishRecord(Number(row.id))
-        : action === 'submit'
-          ? await submitRecord(Number(row.id))
-          : action === 'approve'
-          ? await approveRecord(Number(row.id))
-          : action === 'reject'
-            ? await rejectRecord(Number(row.id), reason)
-            : await reviseRecord(Number(row.id))
+        : await reviseRecord(Number(row.id))
     if (action === 'revise') {
       // D1 收敛（M3-01）：revise 生成新草稿行，旧已批准行保留。
       // 新草稿追加到列表末尾并选中，避免覆盖原已批准行。
@@ -770,7 +743,7 @@ async function changeStatus(row: Row, action: StatusCmd) {
       )
     } else {
       await replaceRow(row, updated)
-      const verb = { finish: '完成', submit: '提交评审', approve: '批准', reject: '退回', revise: '修订' } as const
+      const verb = { finish: '完成', revise: '修订' } as const
       ElMessage.success(`${rowTitle(row)} 已${verb[action]}，当前状态：${statusText(updated.status)}`)
     }
   } catch (error) {
