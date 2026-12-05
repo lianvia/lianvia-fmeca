@@ -10,6 +10,9 @@
     <el-tabs v-model="tab">
       <!-- ============ Tab 1：导入向导 ============ -->
       <el-tab-pane label="导入" name="import">
+        <el-alert type="info" :closable="false" show-icon class="usage-tip"
+          title="批量导入：下载模板 → 填写 → 选表上传 → 预检 → 提交。"
+          description="共 5 张标准表（设备 / 部件 / 功能与 FMEA / RCM 决策 / 策略与周期），按业务编号幂等，可重复导入。预检只校验不落库，逐行列出错误；提交策略：CREATE=编号已存在则报错（默认，最安全）、UPDATE=已存在则更新、SKIP=已存在则跳过。勾选「错误行跳过」只提交通过行；不勾选时整批有错误则全部不落库。" />
         <el-steps :active="step" align-center class="wiz-steps">
           <el-step title="1 选择导入表" :description="sheet ? SHEET_LABELS[sheet] : '未选择'" />
           <el-step title="2 上传预检" :description="preview ? `${preview.totalRows} 行 / 可通过 ${preview.validRows}` : '待上传'" />
@@ -91,6 +94,9 @@
 
       <!-- ============ Tab 2：导出区 ============ -->
       <el-tab-pane label="导出" name="export">
+        <el-alert type="info" :closable="false" show-icon class="usage-tip"
+          title="导出用途：导入模板 / 业务数据列表 / 标准卡，均为 xlsx 附件下载。"
+          description="导入模板是空表+填表说明，下载后按列填写，再回到「导入」页上传；业务数据列表是系统当前已有数据，用于盘点、备份或线下核对；标准卡按设备+类型导出受控发布的当前版本，供现场使用。" />
         <div class="exp-grid">
           <section class="exp-card">
             <h3>导入模板（空表 + 填表说明）</h3>
@@ -134,13 +140,12 @@
 
       <!-- ============ Tab 3：种子差异包 ============ -->
       <el-tab-pane label="种子包" name="seedpack">
-        <el-alert
-          type="info"
-          :closable="false"
-          class="wiz-alert"
-          title="种子差异包：导出本厂方法基线（字典/SOD 判据/参数/15 项检查/模板库），用于新厂初始化或环境同步。"
-          description="ADD_ONLY 只插入新行（保护目标厂界面编辑）；MERGE 按自然键新增+更新。导出包含 10 张全局表 JSON。"
-        />
+        <el-alert type="info" :closable="false" show-icon class="usage-tip"
+          title="种子差异包：把本厂方法基线搬到新厂，或做环境同步。"
+          description="使用场景：新厂初始化（先建好全局字典/SOD 判据/系统参数/15 项检查/模板库，再录入本厂设备数据），或把一套环境的配置同步到另一套。流程：①源厂「导出种子包」得 zip → ②目标厂「选择种子包」→ ③「预检差异」查看每张表新增/修改/未变 → ④选模式提交。包内为 10 张全局表 JSON，不含设备/FMEA 等业务数据。" />
+        <el-alert type="warning" :closable="false" show-icon class="usage-tip usage-tip--tight"
+          title="ADD_ONLY vs MERGE 怎么选：新厂初始化用 ADD_ONLY，环境同步用 MERGE。"
+          description="ADD_ONLY 只插入目标厂没有的行，不覆盖界面上已有的人工编辑（最安全）；MERGE 按自然键新增并更新，会用源厂内容覆盖目标厂同名配置——若目标厂已改过字典/判据/模板，请先核对预检里的「修改」明细再提交。" />
         <div class="wiz-bar">
           <el-button type="primary" :loading="spExporting" @click="doSeedExport">导出种子包（zip）</el-button>
           <el-upload
@@ -422,6 +427,22 @@ async function doSeedCommit(mode: 'ADD_ONLY' | 'MERGE') {
 }
 .wiz-alert {
   margin: 12px 0;
+}
+.usage-tip {
+  margin: 6px 0 14px;
+}
+.usage-tip :deep(.el-alert__title) {
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.usage-tip :deep(.el-alert__description) {
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 6px 0 0;
+}
+.usage-tip--tight {
+  margin-top: -6px;
 }
 .wiz-table {
   margin-bottom: 10px;
