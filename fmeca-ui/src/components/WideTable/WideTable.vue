@@ -28,6 +28,11 @@ const props = withDefaults(
     actionTitle?: string
     /** 是否显示首列勾选框（供批量操作使用，默认关闭） */
     selectable?: boolean
+    /**
+     * 树形模式：数据为父节点数组，子节点放在 children 字段。
+     * 约定父节点带 `__group: true` 与 `__groupLabel`，父节点不可编辑/勾选/粘贴。
+     */
+    tree?: boolean
   }>(),
   {
     rowKey: 'id',
@@ -37,7 +42,8 @@ const props = withDefaults(
     showActions: false,
     actionWidth: 92,
     actionTitle: '操作',
-    selectable: false
+    selectable: false,
+    tree: false
   }
 )
 
@@ -96,6 +102,10 @@ function isReadonly(field: string): boolean {
 }
 
 function display(row: Record<string, any>, col: WideColumn): string {
+  if (props.tree && row.__group) {
+    // 分组行只在部件列显示标题，其余列留空，避免把汇总行误读成业务数据
+    return col.field === 'componentId' ? String(row.__groupLabel ?? '') : ''
+  }
   const value = row[col.field]
   if (col.formatter) {
     return col.formatter(value, row)
@@ -116,7 +126,18 @@ function cellClassName({ row, column }: any): string {
   return errorOf(row, column.field) ? 'wt-cell-error' : ''
 }
 
+function rowClassName({ row }: any): string {
+  return props.tree && row.__group ? 'wt-group-row' : ''
+}
+
+function canCheck({ row }: { row: Record<string, any> }): boolean {
+  return !row.__group
+}
+
 function beforeEdit({ row, column }: any): boolean {
+  if (props.tree && row.__group) {
+    return false
+  }
   if (isReadonly(column.field)) {
     return false
   }
@@ -146,6 +167,10 @@ function onEditClosed({ row, column }: any) {
 const activeCell = ref<{ rowIndex: number; field: string } | null>(null)
 
 function onCellClick({ row, rowIndex, column }: any) {
+  if (props.tree && row.__group) {
+    activeCell.value = null
+    return
+  }
   activeCell.value = { rowIndex, field: column.field }
   emit('cell-click', { row, field: column.field })
   window.setTimeout(() => {
@@ -176,6 +201,11 @@ function normalizeValue(raw: string, col: WideColumn): unknown {
 function handlePaste(event: ClipboardEvent) {
   const text = event.clipboardData?.getData('text/plain') ?? ''
   if (!text) {
+    return
+  }
+  if (props.tree) {
+    // 树形视图的行索引包含分组行与折叠状态，整块粘贴会错位；逐格编辑不受影响
+    ElMessage.warning('树形视图不支持整块粘贴，请逐格编辑或切换为平铺视图')
     return
   }
   const target = event.target as HTMLElement | null
@@ -353,12 +383,15 @@ defineExpose({
         border
         :height="props.height"
         :data="props.data"
-        :row-config="{ keyField: props.rowKey, height: 36, isHover: true }"
+        :row-config="props.tree ? { keyField: props.rowKey, useKey: true, height: 36, isHover: true } : { keyField: props.rowKey, height: 36, isHover: true }"
+        :tree-config="props.tree ? { children: 'children', expandAll: true, indent: 18, line: true } : undefined"
+        :checkbox-config="props.tree ? { checkMethod: canCheck } : undefined"
         :column-config="{ resizable: true, isHover: true }"
         :edit-config="{ trigger: 'click', mode: 'cell', showIcon: false, beforeEditMethod: beforeEdit }"
-        :scroll-y="{ enabled: true, gt: 50 }"
+        :scroll-y="props.tree ? { enabled: false } : { enabled: true, gt: 50 }"
         :scroll-x="{ enabled: true }"
         :cell-class-name="cellClassName"
+        :row-class-name="rowClassName"
         :empty-text="props.emptyText"
         @cell-click="onCellClick"
         @edit-closed="onEditClosed"
@@ -537,6 +570,11 @@ defineExpose({
 
 .wt-editor--select {
   padding: 0 2px;
+}
+
+:deep(.wt-group-row) {
+  background: #f0f5ff;
+  font-weight: 600;
 }
 
 :deep(.wt-col-readonly) {

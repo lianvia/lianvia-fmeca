@@ -13,8 +13,9 @@ import { listComponents, pageEquipment, type Component, type Equipment } from '@
 import {
   createRecord,
   deleteRecord,
-  listByEquipment,
+  listRecords,
   listScores,
+  pageRecords,
   reviseRecord,
   scoreCounts,
   finishRecord,
@@ -66,6 +67,54 @@ const equipmentId = ref<number | null>(null)
 const loadedEquipmentId = ref<number | null>(null)
 const components = ref<Component[]>([])
 let tmpSeq = 0
+
+/** 部件查询：null = 本设备全部部件；applied 记录上次真正生效的值，取消切换时回滚 */
+const componentFilter = ref<number | null>(null)
+const appliedComponentFilter = ref<number | null>(null)
+/** 树形视图：按部件分组，父节点可展开/折叠；平铺视图保留整块粘贴能力 */
+const treeMode = ref(true)
+/** 分页：进入页面默认加载本设备第一页，每页 20 条 */
+const pageState = reactive({ current: 1, size: 20, total: 0 })
+const pageSizes = [10, 20, 50, 100]
+
+interface TreeRow extends Row {
+  __group?: boolean
+  __groupLabel?: string
+  children?: Row[]
+}
+
+/** 把当前页记录按部件组织成树：父节点是虚拟分组行，子节点是真实 FMEA 行（同一对象引用） */
+const treeRows = computed<TreeRow[]>(() => {
+  const groups = new Map<string, TreeRow>()
+  for (const row of rows.value) {
+    const componentId = row.componentId == null ? '' : String(row.componentId)
+    const key = componentId || `new-${row.id}`
+    let group = groups.get(key)
+    if (!group) {
+      group = {
+        id: `cmp-group-${key}`,
+        __group: true,
+        __groupLabel: componentId ? componentLabel(Number(componentId)) : '未分配部件（新增行）',
+        componentId: componentId ? Number(componentId) : null,
+        children: []
+      }
+      groups.set(key, group)
+    }
+    group.children!.push(row)
+  }
+  return [...groups.values()].map((group) => ({
+    ...group,
+    __groupLabel: `${group.__groupLabel}（${group.children!.length} 条）`
+  }))
+})
+
+const viewRows = computed<Record<string, any>[]>(() => (treeMode.value ? treeRows.value : rows.value))
+
+function componentLabel(componentId: unknown): string {
+  if (componentId === null || componentId === undefined || componentId === '') return ''
+  const hit = components.value.find((item) => item.id === Number(componentId))
+  return hit ? `${hit.cmpNo}${hit.positionNo ? ` · ${hit.positionNo}` : ''}` : String(componentId)
+}
 
 /** 评分侧栏（M2-06） */
 const criteria = ref<SodCriteria[]>([])
@@ -122,6 +171,7 @@ const columns = computed<WideColumn[]>(() =>
       return {
         ...col,
         options: componentOptions.value,
+        formatter: (_value: unknown, row: Record<string, any>) => componentLabel(row.componentId),
         // 设备/部件归属创建后不可改（后端 FM_REF_IMMUTABLE），已保存行锁定
         editable: (row: Record<string, any>) => isNew(row)
       }
@@ -262,29 +312,93 @@ async function loadEquipments(keyword?: string) {
   }
 }
 
-async function selectEquipment(equipmentIdValue: number) {
-  equipmentId.value = equipmentIdValue
-  loadedEquipmentId.value = equipmentIdValue
-  dirty.clear()
-  tableRef.value?.clearErrors()
-  tableRef.value?.clearSelection()
-  selectedRows.value = []
+/** 按当前设备 + 部件筛选 + 分页加载；后端排序保持"高严重度优先 → RPN 降序" */
+async function loadRows() {
+  if (!loadedEquipmentId.value) {
+    rows.value = []
+    pageState.total = 0
+    return
+  }
   loading.value = true
   try {
-    const [records, componentList] = await Promise.all([
-      listByEquipment(equipmentIdValue),
-      listComponents(equipmentIdValue)
-    ])
-    components.value = componentList
-    rows.value = records.map((record) => ({ ...record }))
+    const result = await pageRecords({
+      equipmentId: loadedEquipmentId.value,
+      componentId: componentFilter.value ?? undefined,
+      current: pageState.current,
+      size: pageState.size
+    })
+    rows.value = (result.records ?? []).map((record) => ({ ...record }) as Row)
+    appliedComponentFilter.value = componentFilter.value
+    pageState.total = result.total ?? 0
+    if (result.current) pageState.current = result.current
+    if (result.size) pageState.size = result.size
     void refreshDualScoring()
   } catch (error) {
     notifyError(error)
     rows.value = []
-    components.value = []
+    pageState.total = 0
   } finally {
     loading.value = false
   }
+}
+
+async function selectEquipment(equipmentIdValue: number) {
+  equipmentId.value = equipmentIdValue
+  loadedEquipmentId.value = equipmentIdValue
+  componentFilter.value = null
+  pageState.current = 1
+  dirty.clear()
+  tableRef.value?.clearErrors()
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
+  try {
+    components.value = await listComponents(equipmentIdValue)
+  } catch (error) {
+    notifyError(error)
+    components.value = []
+  }
+  await loadRows()
+}
+
+/** 分页/部件切换前统一确认未保存修改，避免静默丢数据 */
+async function confirmDiscard(): Promise<boolean> {
+  if (dirtyCount.value === 0) return true
+  try {
+    await ElMessageBox.confirm(
+      `当前有 ${dirtyCount.value} 行未保存，切换后将丢弃这些修改，确认继续？`,
+      '切换',
+      { type: 'warning', confirmButtonText: '丢弃并切换', cancelButtonText: '留在本页' }
+    )
+    dirty.clear()
+    tableRef.value?.clearErrors()
+    tableRef.value?.clearSelection()
+    selectedRows.value = []
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function onPageChange(current: number) {
+  if (!(await confirmDiscard())) return
+  pageState.current = current
+  await loadRows()
+}
+
+async function onPageSizeChange(size: number) {
+  if (!(await confirmDiscard())) return
+  pageState.size = size
+  pageState.current = 1
+  await loadRows()
+}
+
+async function onComponentChange() {
+  if (!(await confirmDiscard())) {
+    componentFilter.value = appliedComponentFilter.value
+    return
+  }
+  pageState.current = 1
+  await loadRows()
 }
 
 async function refresh() {
@@ -292,6 +406,10 @@ async function refresh() {
   equipmentId.value = null
   rows.value = []
   components.value = []
+  componentFilter.value = null
+  appliedComponentFilter.value = null
+  pageState.current = 1
+  pageState.total = 0
   dirty.clear()
   dualScoreHint.value = ''
   await loadEquipments()
@@ -420,6 +538,11 @@ async function removeRow(row: Record<string, any>) {
 // ---------------------------------------------------------------- 编辑与保存
 
 function onCellChange({ row, field, value }: WideCellChange) {
+  // 树形模式下子节点与 rows 共享引用；若表格内部复制了行对象，这里兜底同步回真实数据
+  const index = rows.value.findIndex((item) => item.id === row.id)
+  if (index >= 0 && rows.value[index] !== row) {
+    Object.assign(rows.value[index], row)
+  }
   if (!isNew(row)) {
     dirty.add(row.id)
   }
@@ -619,18 +742,12 @@ async function saveAll() {
 }
 
 /**
- * 批量转 RCM：勾选的 FMEA 行逐条生成 RCM 决策草稿。
+ * 转换核心：逐条生成 RCM 决策草稿。
  * 后端 createFromFm 负责带出功能/标准、失效模式快照并做去重（RCM_ALREADY_EXISTS）；
  * 前端只跳过未保存行与已转换行，最后汇总成功/跳过/失败。
  */
-async function batchToRcm() {
+async function convertRows(targets: Row[], source: 'selected' | 'auto') {
   if (rcmBusy.value) return
-  const validIds = new Set(rows.value.map((row) => row.id))
-  const targets = selectedRows.value.filter((row) => validIds.has(row.id))
-  if (targets.length === 0) {
-    ElMessage.warning('请先勾选要转换的 FMEA 行（表格最左侧勾选框）')
-    return
-  }
   const unsaved = targets.filter(isNew)
   const dirtyRows = targets.filter((row) => !isNew(row) && dirty.has(row.id))
   const ready = targets.filter((row) => !isNew(row) && !dirty.has(row.id))
@@ -672,8 +789,10 @@ async function batchToRcm() {
     rcmBusy.value = false
   }
 
-  tableRef.value?.clearSelection()
-  selectedRows.value = []
+  if (source === 'selected') {
+    tableRef.value?.clearSelection()
+    selectedRows.value = []
+  }
   const parts = [`已生成 ${created} 条 RCM 草稿`]
   if (skipped > 0) parts.push(`跳过 ${skipped} 条（已转换或未保存）`)
   if (failures.length > 0) parts.push(`失败 ${failures.length} 条：${failures[0]}`)
@@ -683,6 +802,54 @@ async function batchToRcm() {
   } else {
     ElMessage.success(`${parts.join('；')}。${tail}`)
   }
+}
+
+/** 批量转 RCM：仅转换当前勾选的行 */
+async function batchToRcm() {
+  if (rcmBusy.value) return
+  const validIds = new Set(rows.value.map((row) => row.id))
+  const targets = selectedRows.value.filter((row) => !row.__group && validIds.has(row.id))
+  if (targets.length === 0) {
+    ElMessage.warning('请先勾选要转换的 FMEA 行（表格最左侧勾选框）')
+    return
+  }
+  await convertRows(targets, 'selected')
+}
+
+/**
+ * 自动转 RCM：把本设备所有「需RCM=是」的 FMEA 一次性转成 RCM 草稿。
+ * 查询走后端 needRcm=Y 过滤，覆盖全部分页与部件；已转换行由后端去重跳过。
+ */
+async function autoToRcm() {
+  if (rcmBusy.value) return
+  if (!loadedEquipmentId.value) {
+    ElMessage.warning('请先在页头选择设备')
+    return
+  }
+  let targets: Row[] = []
+  try {
+    targets = (await listRecords({
+      equipmentId: loadedEquipmentId.value,
+      needRcm: 'Y'
+    })) as Row[]
+  } catch (error) {
+    ElMessage.error(`查询需 RCM 记录失败：${(error as ApiError).message || '未知错误'}`)
+    return
+  }
+  if (targets.length === 0) {
+    ElMessage.info('当前设备没有「需RCM = 是」的 FMEA 记录')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `当前设备共有 ${targets.length} 条「需RCM = 是」的 FMEA（含所有分页与部件），确认为其生成 RCM 决策草稿？已转换的会自动跳过。`,
+      '自动转 RCM',
+      { type: 'warning', confirmButtonText: '开始转换', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  await convertRows(targets, 'auto')
 }
 
 // ---------------------------------------------------------------- 状态流转（M7.1）
@@ -827,17 +994,41 @@ async function batchSubmit() {
           :value="item.id"
         />
       </el-select>
+      <span class="fmea__label">部件</span>
+      <el-select
+        v-model="componentFilter"
+        class="fmea__component"
+        filterable
+        clearable
+        placeholder="全部部件"
+        @change="onComponentChange"
+      >
+        <el-option
+          v-for="item in componentOptions"
+          :key="item.value"
+          :label="item.label"
+          :value="item.value"
+        />
+      </el-select>
       <span v-if="currentEquipment" class="fmea__meta">
         关键性 {{ currentEquipment.criticality || '—' }} · 投运 {{ currentEquipment.commissionDate || '—' }}
       </span>
 
       <div class="fmea__actions">
-        <span class="fmea__meta">共 {{ rows.length }} 行 · 未保存 {{ dirtyCount }}</span>
+        <span class="fmea__meta">共 {{ pageState.total }} 条 · 本页 {{ rows.length }} 行 · 未保存 {{ dirtyCount }}</span>
         <el-button size="small" @click="refresh">刷新</el-button>
+        <el-button size="small" @click="treeMode = !treeMode">
+          {{ treeMode ? '平铺视图' : '树形视图' }}
+        </el-button>
         <el-button size="small" @click="addRow">新增行</el-button>
         <el-button size="small" type="success" plain :loading="statusBusy" @click="batchSubmit">
           一键完成
         </el-button>
+        <el-tooltip content="把本设备所有「需RCM=是」的 FMEA 自动转成 RCM 草稿（覆盖所有分页与部件），已转换的自动跳过" placement="top">
+          <el-button size="small" type="primary" plain :loading="rcmBusy" @click="autoToRcm">
+            自动转 RCM
+          </el-button>
+        </el-tooltip>
         <el-tooltip content="勾选 FMEA 行后生成 RCM 决策草稿，自动带出功能/失效模式快照；已转换的行自动跳过" placement="top">
           <el-button size="small" type="primary" plain :loading="rcmBusy" @click="batchToRcm">
             批量转 RCM<span v-if="selectedRows.length">（{{ selectedRows.length }}）</span>
@@ -863,19 +1054,21 @@ async function batchSubmit() {
         table-key="fmea"
         row-key="id"
         :columns="columns"
-        :data="rows"
+        :data="viewRows"
+        :tree="treeMode"
         show-actions
         selectable
         :action-width="110"
         action-title="操作"
         empty-text="该设备暂无 FMEA 记录：点“新增行”开始录入，或先从设备/部件台账建立基础数据"
-        @selection-change="(rows: Record<string, any>[]) => (selectedRows = rows as Row[])"
+        @selection-change="(rows: Record<string, any>[]) => (selectedRows = rows.filter((row) => !row.__group) as Row[])"
         @cell-click="onTableCellClick"
         @cell-change="onCellChange"
         @paste="onPaste"
       >
         <template #actions="{ row }">
-          <div class="fmea__ops">
+          <div v-if="row.__group" class="fmea__group-ops">{{ row.children?.length ?? 0 }} 条</div>
+          <div v-else class="fmea__ops">
             <el-dropdown
               trigger="click"
               placement="bottom-start"
@@ -904,6 +1097,19 @@ async function batchSubmit() {
       </WideTable>
     </div>
 
+    <div class="fmea__pager">
+      <el-pagination
+        :current-page="pageState.current"
+        :page-size="pageState.size"
+        :page-sizes="pageSizes"
+        :total="pageState.total"
+        layout="total, sizes, prev, pager, next, jumper"
+        background
+        @current-change="onPageChange"
+        @size-change="onPageSizeChange"
+      />
+    </div>
+
     <ScorePanel
       v-model:visible="scorePanelVisible"
       v-model:kind="scoreKind"
@@ -930,6 +1136,8 @@ async function batchSubmit() {
 .fmea__head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
   gap: 8px;
   padding: 8px 12px;
   background: #fff;
@@ -944,6 +1152,10 @@ async function batchSubmit() {
 
 .fmea__equipment {
   width: 280px;
+}
+
+.fmea__component {
+  width: 180px;
 }
 
 .fmea__meta {
@@ -965,6 +1177,20 @@ async function batchSubmit() {
 .fmea__table {
   flex: 1;
   min-height: 0;
+}
+
+.fmea__pager {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 12px;
+  background: #fff;
+  border-radius: 4px;
+  flex: none;
+}
+
+.fmea__group-ops {
+  font-size: 12px;
+  color: #606266;
 }
 
 /* 行尾操作列：状态标签（兼状态流转下拉触发器）+ 复制/删除 */

@@ -1,4 +1,5 @@
 import { http } from './http'
+import type { PageResult } from './md'
 
 /**
  * 功能与 FMEA（fm_record）。
@@ -75,6 +76,11 @@ function queryString(params: FmListParams): string {
 /** 列表（不分页）：按"高严重度优先"排序，前端按设备分组折叠 */
 export function listRecords(params: FmListParams): Promise<FmRecord[]> {
   return http.get<FmRecord[]>(`/fm/records/list${queryString(params)}`)
+}
+
+/** 分页列表：FMEA 录入页默认按设备加载本页数据（后端 /fm/records/page） */
+export function pageRecords(params: FmListParams & { current?: number; size?: number }): Promise<PageResult<FmRecord>> {
+  return http.get<PageResult<FmRecord>>(`/fm/records/page${queryString(params)}`)
 }
 
 /** 导出当前筛选结果为 Excel */
