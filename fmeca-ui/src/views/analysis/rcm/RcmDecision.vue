@@ -310,7 +310,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
-import { pageEquipment, type Equipment } from '@/api/md'
+import { listComponents, pageEquipment, type Component, type Equipment } from '@/api/md'
 import type { ApiError } from '@/api/http'
 import {
   approveRcm, approveStrategy, adjustStrategyCycle, CONSEQUENCE_OPTIONS, createStrategyFromRcm,
@@ -337,6 +337,53 @@ const FINAL_TO_TASK_TYPE: Record<string, string> = {
   HIDDEN_TEST: 'FUNCTION_TEST',
   RUN_TO_FAIL: 'RUN_TO_FAIL',
   DESIGN_CHANGE: 'MODIFY'
+}
+
+const CN_DIGITS: Record<string, number> = {
+  一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10
+}
+
+function cnNumber(text: string): number | null {
+  if (text === '十') return 10
+  if (text.length === 1) return CN_DIGITS[text] ?? null
+  const match = text.match(/^([一二三四五六七八九])?十([一二三四五六七八九])?$/)
+  if (!match) return null
+  return (match[1] ? CN_DIGITS[match[1]] : 1) * 10 + (match[2] ? CN_DIGITS[match[2]] : 0)
+}
+
+/** 从“每周/每两周/30天/运行500小时”等文本提取周期数值，提取不到时按 1 处理 */
+function cycleCount(text: string): number {
+  const arabic = text.match(/\d+(?:\.\d+)?/)
+  if (arabic) {
+    const value = Number(arabic[0])
+    if (value > 0) return value
+  }
+  const chinese = text.match(/[一两二三四五六七八九十]+/)
+  return (chinese && cnNumber(chinese[0])) || 1
+}
+
+/**
+ * 决策层“初始周期”自由文本 → 策略层周期单位+数值。
+ * 只认常见写法，命中任何一条规则即返回；识别失败返回 null，由调用方保留默认（月/1）并提示人工设置。
+ */
+function parseCycleText(text?: string | null): { unit: string; value: number } | null {
+  const raw = (text ?? '').trim().toLowerCase().replace(/\s+/g, '')
+  if (!raw) return null
+  if (raw.includes('半年')) return { unit: 'MONTH', value: 6 }
+  const rules: { pattern: RegExp; unit: string }[] = [
+    { pattern: /事件/, unit: 'EVENT' },
+    { pattern: /状态/, unit: 'STATE' },
+    { pattern: /运行小时|小时|\d+h/, unit: 'RUN_HOUR' },
+    { pattern: /循环|次/, unit: 'CYCLE_COUNT' },
+    { pattern: /年/, unit: 'YEAR' },
+    { pattern: /季/, unit: 'QUARTER' },
+    { pattern: /月/, unit: 'MONTH' },
+    { pattern: /周/, unit: 'WEEK' },
+    { pattern: /天|日/, unit: 'DAY' },
+    { pattern: /班/, unit: 'SHIFT' }
+  ]
+  const rule = rules.find((item) => item.pattern.test(raw))
+  return rule ? { unit: rule.unit, value: cycleCount(raw) } : null
 }
 
 const equipments = ref<Equipment[]>([])
@@ -529,19 +576,45 @@ async function openStEdit(row: RcmStrategy | null) {
     const finalStrategy = decision.finalStrategy ?? ''
     const mapped = FINAL_TO_TASK_TYPE[finalStrategy]
     const taskType = mapped ?? 'PERIODIC_INSPECT'
-    stEdit.form = { taskType, taskName: '', targetPoint: '', cycleUnit: 'MONTH', cycleValue: 1, warnWindowEnough: 'VFY' }
     const taskLabel = TASK_TYPE_OPTIONS.find((o) => o.value === taskType)?.label ?? taskType
+    const parsed = parseCycleText(decision.initCycle)
+    // 目标部位来自部件台账：RCM 已带 componentId，策略表只存部位文本
+    let components: Component[] = []
+    try {
+      components = await listComponents(decision.equipmentId)
+    } catch {
+      // 台账不可用时留空，不阻断策略录入
+    }
+    const component = components.find((item) => item.id === decision.componentId)
+    const failureMode = (decision.failureModeSnapshot ?? '').split(' / ')[0].trim()
+    stEdit.form = {
+      taskType,
+      taskName: failureMode ? `${failureMode} - ${taskLabel}`.slice(0, 100) : '',
+      targetPoint: component
+        ? `${component.cmpNo}${component.positionNo ? ` · ${component.positionNo}` : ''}`
+        : '',
+      cycleUnit: parsed?.unit ?? 'MONTH',
+      cycleValue: parsed?.value ?? 1,
+      effectiveBasis: decision.strategyBasis ?? '',
+      cycleBasis: decision.cycleBasis ?? '',
+      pfInterval: decision.pfInterval ?? '',
+      warnWindowEnough: 'VFY'
+    }
     const hints = [`RCM 决策结论：${finalStrategy ? strategyText(finalStrategy) : '未填写'}`]
     if (mapped) {
-      hints.push(`已预填任务类型「${taskLabel}」，请核对后填写任务名称/部位/周期及依据`)
+      hints.push(`任务类型已预填「${taskLabel}」`)
     } else if (finalStrategy === 'COMBO' || finalStrategy === 'TO_REVIEW') {
-      hints.push(`决策结论为「${strategyText(finalStrategy)}」，无直接对应任务类型，已暂用「${taskLabel}」，请手工确认或拆成多条策略`)
+      hints.push(`「${strategyText(finalStrategy)}」无直接对应任务类型，已暂用「${taskLabel}」，请手工确认或拆成多条策略`)
     } else {
       hints.push(`决策结论未填写，已暂用「${taskLabel}」，请手工确认`)
     }
-    // 决策层的依据/初始周期仅供参考：不写入策略表的必填字段，避免把判断结论当成执行依据
-    if (decision.initCycle) hints.push(`决策初始周期：${shortText(decision.initCycle, 40)}`)
-    if (decision.strategyBasis) hints.push(`决策策略依据：${shortText(decision.strategyBasis, 60)}`)
+    hints.push('任务名称/目标部位/周期/有效依据/周期依据/P-F 间隔已按决策内容预填，请逐项核对后保存')
+    if (!parsed) {
+      hints.push(`初始周期「${shortText(decision.initCycle ?? '', 20) || '空'}」未能解析，已保留默认 1 个月，请手工设置`)
+    } else if (isMeterUnit(parsed.unit)) {
+      hints.push(`周期由「${shortText(decision.initCycle ?? '', 20)}」解析为 ${parsed.value} ${cycleUnitText(parsed.unit)}，计量来源/当前累计值仍需填写`)
+    }
+    if (!component) hints.push('未找到对应部件，目标部位请手工填写')
     stEdit.hint = hints.join('；')
   }
   stEdit.visible = true
