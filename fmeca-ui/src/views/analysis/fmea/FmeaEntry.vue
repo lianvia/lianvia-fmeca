@@ -71,44 +71,9 @@ let tmpSeq = 0
 /** 部件查询：null = 本设备全部部件；applied 记录上次真正生效的值，取消切换时回滚 */
 const componentFilter = ref<number | null>(null)
 const appliedComponentFilter = ref<number | null>(null)
-/** 树形视图：按部件分组，父节点可展开/折叠；平铺视图保留整块粘贴能力 */
-const treeMode = ref(true)
 /** 分页：进入页面默认加载本设备第一页，每页 20 条 */
 const pageState = reactive({ current: 1, size: 20, total: 0 })
 const pageSizes = [10, 20, 50, 100]
-
-interface TreeRow extends Row {
-  __group?: boolean
-  __groupLabel?: string
-  children?: Row[]
-}
-
-/** 把当前页记录按部件组织成树：父节点是虚拟分组行，子节点是真实 FMEA 行（同一对象引用） */
-const treeRows = computed<TreeRow[]>(() => {
-  const groups = new Map<string, TreeRow>()
-  for (const row of rows.value) {
-    const componentId = row.componentId == null ? '' : String(row.componentId)
-    const key = componentId || `new-${row.id}`
-    let group = groups.get(key)
-    if (!group) {
-      group = {
-        id: `cmp-group-${key}`,
-        __group: true,
-        __groupLabel: componentId ? componentLabel(Number(componentId)) : '未分配部件（新增行）',
-        componentId: componentId ? Number(componentId) : null,
-        children: []
-      }
-      groups.set(key, group)
-    }
-    group.children!.push(row)
-  }
-  return [...groups.values()].map((group) => ({
-    ...group,
-    __groupLabel: `${group.__groupLabel}（${group.children!.length} 条）`
-  }))
-})
-
-const viewRows = computed<Record<string, any>[]>(() => (treeMode.value ? treeRows.value : rows.value))
 
 function componentLabel(componentId: unknown): string {
   if (componentId === null || componentId === undefined || componentId === '') return ''
@@ -538,11 +503,6 @@ async function removeRow(row: Record<string, any>) {
 // ---------------------------------------------------------------- 编辑与保存
 
 function onCellChange({ row, field, value }: WideCellChange) {
-  // 树形模式下子节点与 rows 共享引用；若表格内部复制了行对象，这里兜底同步回真实数据
-  const index = rows.value.findIndex((item) => item.id === row.id)
-  if (index >= 0 && rows.value[index] !== row) {
-    Object.assign(rows.value[index], row)
-  }
   if (!isNew(row)) {
     dirty.add(row.id)
   }
@@ -808,7 +768,7 @@ async function convertRows(targets: Row[], source: 'selected' | 'auto') {
 async function batchToRcm() {
   if (rcmBusy.value) return
   const validIds = new Set(rows.value.map((row) => row.id))
-  const targets = selectedRows.value.filter((row) => !row.__group && validIds.has(row.id))
+  const targets = selectedRows.value.filter((row) => validIds.has(row.id))
   if (targets.length === 0) {
     ElMessage.warning('请先勾选要转换的 FMEA 行（表格最左侧勾选框）')
     return
@@ -1017,9 +977,6 @@ async function batchSubmit() {
       <div class="fmea__actions">
         <span class="fmea__meta">共 {{ pageState.total }} 条 · 本页 {{ rows.length }} 行 · 未保存 {{ dirtyCount }}</span>
         <el-button size="small" @click="refresh">刷新</el-button>
-        <el-button size="small" @click="treeMode = !treeMode">
-          {{ treeMode ? '平铺视图' : '树形视图' }}
-        </el-button>
         <el-button size="small" @click="addRow">新增行</el-button>
         <el-button size="small" type="success" plain :loading="statusBusy" @click="batchSubmit">
           一键完成
@@ -1054,21 +1011,19 @@ async function batchSubmit() {
         table-key="fmea"
         row-key="id"
         :columns="columns"
-        :data="viewRows"
-        :tree="treeMode"
+        :data="rows"
         show-actions
         selectable
         :action-width="110"
         action-title="操作"
         empty-text="该设备暂无 FMEA 记录：点“新增行”开始录入，或先从设备/部件台账建立基础数据"
-        @selection-change="(rows: Record<string, any>[]) => (selectedRows = rows.filter((row) => !row.__group) as Row[])"
+        @selection-change="(rows: Record<string, any>[]) => (selectedRows = rows as Row[])"
         @cell-click="onTableCellClick"
         @cell-change="onCellChange"
         @paste="onPaste"
       >
         <template #actions="{ row }">
-          <div v-if="row.__group" class="fmea__group-ops">{{ row.children?.length ?? 0 }} 条</div>
-          <div v-else class="fmea__ops">
+          <div class="fmea__ops">
             <el-dropdown
               trigger="click"
               placement="bottom-start"
@@ -1186,11 +1141,6 @@ async function batchSubmit() {
   background: #fff;
   border-radius: 4px;
   flex: none;
-}
-
-.fmea__group-ops {
-  font-size: 12px;
-  color: #606266;
 }
 
 /* 行尾操作列：状态标签（兼状态流转下拉触发器）+ 复制/删除 */
