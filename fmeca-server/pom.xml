@@ -12,6 +12,18 @@
     <name>fmeca-server</name>
     <description>FMEA-RCM 设备维护标准管理系统（轻量自建壳，零脚手架依赖）</description>
 
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <organization>
+        <name>西安联数智维科技有限公司</name>
+    </organization>
+
     <modules>
         <module>fmeca-common</module>
         <module>fmeca-framework</module>

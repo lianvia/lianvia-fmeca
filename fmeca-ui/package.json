@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "license": "Apache-2.0",
+  "author": "西安联数智维科技有限公司",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
