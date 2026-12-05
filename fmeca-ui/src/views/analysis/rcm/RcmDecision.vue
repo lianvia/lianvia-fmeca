@@ -1,17 +1,17 @@
 <template>
   <div class="rcm-page">
-    <header class="page-head">
-      <h2>RCM 决策（7 步向导）</h2>
-      <div class="head-filters">
-        <el-select v-model="eqFilter" placeholder="全部设备" clearable filterable style="width: 260px" @change="load">
-          <el-option v-for="eq in equipments" :key="eq.id" :label="`${eq.eqNo} ${eq.eqName}`" :value="eq.id" />
-        </el-select>
-        <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 140px" @change="load">
-          <el-option v-for="(label, key) in STATUS_TEXT" :key="key" :label="label" :value="key" />
-        </el-select>
+    <div class="rcm__head">
+      <h2 class="rcm__title">RCM 决策</h2>
+      <el-select v-model="eqFilter" class="rcm__equipment" placeholder="全部设备" clearable filterable @change="load">
+        <el-option v-for="eq in equipments" :key="eq.id" :label="`${eq.eqNo} ${eq.eqName}`" :value="eq.id" />
+      </el-select>
+      <el-select v-model="statusFilter" class="rcm__status" placeholder="全部状态" clearable @change="load">
+        <el-option v-for="(label, key) in STATUS_TEXT" :key="key" :label="label" :value="key" />
+      </el-select>
+      <div class="rcm__actions">
         <el-button :icon="Refresh" circle @click="load" />
       </div>
-    </header>
+    </div>
 
     <el-table :data="rows" v-loading="loading" size="default" stripe>
       <el-table-column prop="rcmNo" label="RCM 编号" width="110" />
@@ -660,9 +660,21 @@ onMounted(async () => {
 
 <style scoped>
 .rcm-page { padding: 18px 22px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-.page-head h2 { margin: 0; font-size: 18px; }
-.head-filters { display: flex; gap: 10px; align-items: center; }
+.rcm__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #fff;
+  border-radius: 4px;
+  margin-bottom: 14px;
+}
+.rcm__title { margin: 0 8px 0 0; font-size: 17px; }
+.rcm__equipment { width: 280px; }
+.rcm__status { width: 140px; }
+.rcm__actions { display: flex; gap: 8px; margin-left: auto; }
 .st-hint { margin-bottom: 12px; }
 .st-hint :deep(.el-alert__title) { font-size: 12px; line-height: 1.6; white-space: normal; }
 </style>

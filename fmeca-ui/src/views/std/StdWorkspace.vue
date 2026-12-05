@@ -1,27 +1,30 @@
 <template>
   <div class="std-page">
-    <header class="page-head">
-      <div>
-        <h2>维护标准</h2>
-        <p class="sub">从已批准策略派生 → 四类正文编排 → 一键完成即生效（自动生成版本快照）；已生效版本只能修订，不能直接改。</p>
-      </div>
-      <div class="head-actions">
+    <div class="std__head">
+      <h2 class="std__title">维护标准</h2>
+      <template v-if="tab === 'docs'">
+        <el-select v-model="docTypeFilter" class="std__type" placeholder="全部类型" clearable @change="loadDocs">
+          <el-option v-for="(label, key) in DOC_TYPE_TEXT" :key="key" :label="label" :value="key" />
+        </el-select>
+        <el-select v-model="statusFilter" class="std__status" placeholder="全部状态" clearable @change="loadDocs">
+          <el-option v-for="(label, key) in STD_STATUS_TEXT" :key="key" :label="label" :value="key" />
+        </el-select>
+      </template>
+      <template v-if="tab === 'sop'">
+        <el-select v-model="selectedPmDocNo" class="std__pm" placeholder="选择需 SOP 的保养标准" filterable>
+          <el-option v-for="pm in pmDocs" :key="pm.docNo" :label="`${pm.docNo} ${pm.title}`" :value="pm.docNo" />
+        </el-select>
+        <el-button type="primary" :disabled="!selectedPmDocNo" @click="createSop">生成 SOP 草稿</el-button>
+      </template>
+      <div class="std__actions">
         <el-button type="primary" :icon="Plus" @click="openDerive">从策略派生标准</el-button>
         <el-button :icon="Refresh" circle @click="loadAll" />
       </div>
-    </header>
+    </div>
+    <p class="std__sub">从已批准策略派生 → 四类正文编排 → 一键完成即生效（自动生成版本快照）；已生效版本只能修订，不能直接改。</p>
 
     <el-tabs v-model="tab" class="std-tabs">
       <el-tab-pane label="标准文档" name="docs">
-        <div class="filters">
-          <el-select v-model="docTypeFilter" placeholder="全部类型" clearable style="width: 130px" @change="loadDocs">
-            <el-option v-for="(label, key) in DOC_TYPE_TEXT" :key="key" :label="label" :value="key" />
-          </el-select>
-          <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 130px" @change="loadDocs">
-            <el-option v-for="(label, key) in STD_STATUS_TEXT" :key="key" :label="label" :value="key" />
-          </el-select>
-        </div>
-
         <el-table :data="docs" v-loading="loading" stripe size="default">
           <el-table-column prop="docNo" label="标准编号" width="110" />
           <el-table-column label="类型" width="80" align="center">
@@ -48,12 +51,7 @@
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="SOP" name="sop">        <div class="filters">
-          <el-select v-model="selectedPmDocNo" placeholder="选择需 SOP 的保养标准" filterable style="width: 280px">
-            <el-option v-for="pm in pmDocs" :key="pm.docNo" :label="`${pm.docNo} ${pm.title}`" :value="pm.docNo" />
-          </el-select>
-          <el-button type="primary" :disabled="!selectedPmDocNo" @click="createSop">生成 SOP 草稿</el-button>
-        </div>
+      <el-tab-pane label="SOP" name="sop">
         <el-table :data="sops" v-loading="sopLoading" stripe>
           <el-table-column prop="docNo" label="SOP 编号" width="120" />
           <el-table-column prop="sopTitle" label="标题" min-width="200" />
@@ -540,11 +538,21 @@ onMounted(loadAll)
 
 <style scoped>
 .std-page { display: flex; flex-direction: column; gap: 10px; }
-.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.page-head h2 { margin: 0; font-size: 17px; }
-.sub { margin: 4px 0 0; font-size: 12px; color: #6b7787; }
-.head-actions { display: flex; gap: 8px; }
-.filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.std__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #fff;
+  border-radius: 4px;
+}
+.std__title { margin: 0 8px 0 0; font-size: 17px; }
+.std__type, .std__status { width: 130px; }
+.std__pm { width: 280px; }
+.std__sub { margin: 0; font-size: 12px; color: #6b7787; }
+.std__actions { display: flex; gap: 8px; margin-left: auto; }
 .std-tabs { background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; padding: 10px 12px; }
 .drawer-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .muted { color: #6b7787; font-size: 12px; }
