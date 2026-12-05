@@ -195,6 +195,9 @@
 
       <!-- 策略编辑 -->
       <el-dialog v-model="stEdit.visible" :title="stEdit.id ? '编辑策略' : '新增策略'" width="560px" append-to-body>
+        <el-alert v-if="stEdit.hint" type="info" :closable="false" show-icon class="st-hint">
+          <template #title>{{ stEdit.hint }}</template>
+        </el-alert>
         <el-form label-width="110px">
           <el-form-item label="任务类型" required>
             <el-select v-model="stEdit.form.taskType" style="width: 100%">
@@ -320,6 +323,22 @@ import {
 const STATUS_TEXT = STRATEGY_STATUS_TEXT
 const STEP_TITLES = ['后果', '安环', '隐蔽', '征兆', 'P-F', '适用性', '策略']
 
+/**
+ * RCM 决策结论（9 项）→ 策略任务类型（8 项）映射，仅用于新增策略时预填。
+ * 决策结论回答"采用哪类策略"，任务类型回答"执行什么任务"，两者字典不完全一一对应：
+ * HIDDEN_TEST → FUNCTION_TEST（功能测试涵盖隐蔽功能测试）、DESIGN_CHANGE → MODIFY；
+ * COMBO / TO_REVIEW 无直接对应项，保留默认值并提示人工选择。
+ */
+const FINAL_TO_TASK_TYPE: Record<string, string> = {
+  STATE_MON: 'STATE_MON',
+  PERIODIC_INSPECT: 'PERIODIC_INSPECT',
+  PERIODIC_RESTORE: 'PERIODIC_RESTORE',
+  PERIODIC_REPLACE: 'PERIODIC_REPLACE',
+  HIDDEN_TEST: 'FUNCTION_TEST',
+  RUN_TO_FAIL: 'RUN_TO_FAIL',
+  DESIGN_CHANGE: 'MODIFY'
+}
+
 const equipments = ref<Equipment[]>([])
 const eqFilter = ref<number | undefined>()
 const statusFilter = ref<string | undefined>()
@@ -331,7 +350,7 @@ const wizard = reactive({ visible: false, step: 1, saving: false, row: null as R
 const form = reactive<Partial<RcmDecision>>({})
 
 const strDlg = reactive({ visible: false, row: null as RcmDecision | null, rows: [] as RcmStrategy[] })
-const stEdit = reactive({ visible: false, saving: false, id: null as number | null, rcmId: 0, form: {} as Partial<RcmStrategy> })
+const stEdit = reactive({ visible: false, saving: false, id: null as number | null, rcmId: 0, form: {} as Partial<RcmStrategy>, hint: '' })
 const cycDlg = reactive({ visible: false, saving: false, id: 0, newCycle: 1, reason: '', source: 'MANUAL' })
 const histDlg = reactive({ visible: false, rows: [] as StrategyCycleHist[] })
 const traceDlg = reactive({ visible: false, data: null as RcmTraceView | null })
@@ -500,12 +519,30 @@ async function openStrategies(row: RcmDecision) {
 async function openStEdit(row: RcmStrategy | null) {
   if (!strDlg.row) return
   stEdit.rcmId = strDlg.row.id
+  stEdit.hint = ''
   if (row) {
     stEdit.id = row.id
     stEdit.form = { ...row }
   } else {
     stEdit.id = null
-    stEdit.form = { taskType: 'PERIODIC_INSPECT', taskName: '', targetPoint: '', cycleUnit: 'MONTH', cycleValue: 1, warnWindowEnough: 'VFY' }
+    const decision = strDlg.row
+    const finalStrategy = decision.finalStrategy ?? ''
+    const mapped = FINAL_TO_TASK_TYPE[finalStrategy]
+    const taskType = mapped ?? 'PERIODIC_INSPECT'
+    stEdit.form = { taskType, taskName: '', targetPoint: '', cycleUnit: 'MONTH', cycleValue: 1, warnWindowEnough: 'VFY' }
+    const taskLabel = TASK_TYPE_OPTIONS.find((o) => o.value === taskType)?.label ?? taskType
+    const hints = [`RCM 决策结论：${finalStrategy ? strategyText(finalStrategy) : '未填写'}`]
+    if (mapped) {
+      hints.push(`已预填任务类型「${taskLabel}」，请核对后填写任务名称/部位/周期及依据`)
+    } else if (finalStrategy === 'COMBO' || finalStrategy === 'TO_REVIEW') {
+      hints.push(`决策结论为「${strategyText(finalStrategy)}」，无直接对应任务类型，已暂用「${taskLabel}」，请手工确认或拆成多条策略`)
+    } else {
+      hints.push(`决策结论未填写，已暂用「${taskLabel}」，请手工确认`)
+    }
+    // 决策层的依据/初始周期仅供参考：不写入策略表的必填字段，避免把判断结论当成执行依据
+    if (decision.initCycle) hints.push(`决策初始周期：${shortText(decision.initCycle, 40)}`)
+    if (decision.strategyBasis) hints.push(`决策策略依据：${shortText(decision.strategyBasis, 60)}`)
+    stEdit.hint = hints.join('；')
   }
   stEdit.visible = true
 }
@@ -610,4 +647,6 @@ onMounted(async () => {
 .page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .page-head h2 { margin: 0; font-size: 18px; }
 .head-filters { display: flex; gap: 10px; align-items: center; }
+.st-hint { margin-bottom: 12px; }
+.st-hint :deep(.el-alert__title) { font-size: 12px; line-height: 1.6; white-space: normal; }
 </style>
