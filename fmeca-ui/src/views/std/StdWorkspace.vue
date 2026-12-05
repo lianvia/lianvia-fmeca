@@ -117,6 +117,9 @@
 
     <!-- 正文行编辑 -->
     <el-dialog v-model="rowDialog" :title="`${currentDoc?.docType ?? ''}标准项`" width="760px" destroy-on-close>
+      <el-alert v-if="prefillHint" type="info" :closable="false" show-icon class="std-prefill-hint">
+        <template #title>{{ prefillHint }}</template>
+      </el-alert>
       <el-form label-width="120px" label-position="left">
         <el-row :gutter="12">
           <el-col v-for="field in currentFields" :key="field.key" :span="field.span === 2 ? 24 : 12">
@@ -259,6 +262,39 @@ const sopSaving = ref(false)
 
 const pmDocs = computed(() => docs.value.filter((d) => d.docType === 'PM'))
 const currentFields = computed(() => (currentDoc.value ? ITEM_FIELDS[currentDoc.value.docType] ?? [] : []))
+const prefillHint = ref('')
+
+/**
+ * 新增标准项的可复用字段：只取同文档第 1 项中来自策略/RCM 的真实字段，
+ * 不复制"按策略执行/按性能标准判定"等占位套话，避免制造空洞标准。
+ * 四类正文的同名字段不同，按 docType 分开映射。
+ */
+const PREFILL_FIELDS: Record<string, string[]> = {
+  INSPECT: ['measurePos', 'cycleDesc', 'postId'],
+  PATROL: ['measurePoint', 'cycleDesc', 'postId'],
+  LUBE: ['lubePoint', 'refillCycle', 'ownerId'],
+  PM: ['triggerType', 'triggerValue', 'triggerUnit', 'postId']
+}
+const TRACE_FIELDS = ['stNo', 'fmNo', 'rcmNo']
+const CYCLE_UNIT_CN: Record<string, string> = {
+  SHIFT: '班', DAY: '天', WEEK: '周', MONTH: '月', QUARTER: '季度', YEAR: '年',
+  RUN_HOUR: '运行小时', CYCLE_COUNT: '次循环', EVENT: '事件', STATE: '状态'
+}
+
+/** 把策略派生出来的 "1.00WEEK" 转成中文频次；用户手写的中文描述原样保留 */
+function cycleDescText(value?: string | null): string {
+  const raw = (value ?? '').trim()
+  const match = raw.match(/^(\d+(?:\.\d+)?)\s*(SHIFT|DAY|WEEK|MONTH|QUARTER|YEAR|RUN_HOUR|CYCLE_COUNT|EVENT|STATE)$/)
+  if (!match) return raw
+  const count = Number(match[1])
+  const num = Number.isInteger(count) ? String(count) : String(Number(count.toFixed(2)))
+  const unit = match[2]
+  const cn = CYCLE_UNIT_CN[unit]
+  if (unit === 'EVENT' || unit === 'STATE') return `${cn}触发`
+  if (unit === 'RUN_HOUR') return `每运行 ${num} 小时`
+  if (unit === 'CYCLE_COUNT') return `每 ${num} 次循环`
+  return `每${cn} ${num} 次`
+}
 
 function statusTag(status: string) {
   return status === 'PUBLISHED' ? 'success' : status === 'PENDING' ? 'warning' : status === 'RETURNED' ? 'danger' : status === 'OBSOLETE' ? 'info' : ''
@@ -303,12 +339,35 @@ async function openDoc(doc: StdDoc) {
 
 async function newRow() {
   if (!currentDoc.value) return
+  const nextNo = items.value.length + 1
   form.value = { docNo: currentDoc.value.docNo, version: currentDoc.value.currentVersion } as StdItem
+  prefillHint.value = ''
+  const base = items.value[0]
+  if (!base) {
+    prefillHint.value = '该标准暂无现有项可参照，请手工填写全部字段'
+    rowDialog.value = true
+    return
+  }
+  const docType = currentDoc.value.docType
+  for (const key of PREFILL_FIELDS[docType] ?? []) {
+    const value = base[key]
+    if (value === undefined || value === null || value === '') continue
+    form.value[key] = key === 'cycleDesc' || key === 'refillCycle' ? cycleDescText(String(value)) : value
+  }
+  for (const key of TRACE_FIELDS) {
+    if (base[key]) form.value[key] = base[key]
+  }
+  const nameKey = docType === 'PM' ? 'taskName' : 'itemName'
+  if (typeof base[nameKey] === 'string' && base[nameKey].trim()) {
+    form.value[nameKey] = `${base[nameKey]}（第 ${nextNo} 项）`
+  }
+  prefillHint.value = '已按第 1 项预填位置/周期/岗位/来源及追溯编号（检查项目为建议值）；方法、判据、处置、记录要求请手工填写'
   rowDialog.value = true
 }
 
 function editRow(row: StdItem) {
   form.value = JSON.parse(JSON.stringify(row))
+  prefillHint.value = ''
   rowDialog.value = true
 }
 
@@ -494,4 +553,6 @@ onMounted(loadAll)
 .std-tabs { background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; padding: 10px 12px; }
 .drawer-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .muted { color: #6b7787; font-size: 12px; }
+.std-prefill-hint { margin-bottom: 12px; }
+.std-prefill-hint :deep(.el-alert__title) { font-size: 12px; line-height: 1.6; white-space: normal; }
 </style>
