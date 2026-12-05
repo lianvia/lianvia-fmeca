@@ -55,4 +55,9 @@ npm run dev
 
 Copyright 2026 西安联数智维科技有限公司
 
-允许商用、闭源交付与修改，需保留版权声明、变更标注和 NOTICE（如有）；提供明确的专利授权与专利报复条款，不提供任何明示担保。详见 [LICENSE](LICENSE) 与 [docs/06-开源协议与版权.md](docs/06-开源协议与版权.md)。
+允许商用、闭源交付、修改与集成，不要求下游开源；分发时须保留版权声明、变更标注与 [NOTICE](NOTICE) 中的归属声明。提供明确的专利授权与专利报复条款，不提供任何明示担保。项目名称、Logo 与企业字号的使用边界见 [TRADEMARKS.md](TRADEMARKS.md)（Apache 2.0 不授予商标权）。
+
+- 协议全文：[LICENSE](LICENSE)
+- 归属声明：[NOTICE](NOTICE)
+- 商标政策：[TRADEMARKS.md](TRADEMARKS.md)
+- 版权说明：[docs/06-开源协议与版权.md](docs/06-开源协议与版权.md)
